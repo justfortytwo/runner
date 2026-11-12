@@ -34,14 +34,39 @@ export function configuration(defaults: RunnerOptions, options: RuntimeOptions):
   duration(config.shutdownGraceMs, 'shutdownGraceMs');
   return config;
 }
-export function command(options: RuntimeOptions, streaming: boolean, prompt?: string): string[] {
-  const args = options.args ?? [];
+/** Extra Claude arguments must be plain strings and leave the runner's own flags alone. */
+export function validateArgs(args: readonly unknown[]): asserts args is readonly string[] {
   for (const arg of args) {
     if (typeof arg !== 'string' || arg.includes('\0')) throw new TypeError('Arguments must be strings without NUL');
     if (/^--(?:input-format|output-format)(?:=|$)/.test(arg)) {
       throw new TypeError('The runner owns input-format and output-format');
     }
   }
+}
+
+/** Environment variable carrying extra Claude arguments as a JSON array of strings. */
+export const CLAUDE_ARGS_ENV = 'FORTYTWO_CLAUDE_ARGS';
+
+/**
+ * Extra Claude arguments an operator set for this install, e.g. `["--chrome"]`.
+ * A JSON array keeps each argument intact (no shell splitting). createRunner never
+ * reads this on its own: a caller that wants operator arguments passes the result
+ * as `args`, so locked-down runs (isolated workers) stay unaffected.
+ */
+export function claudeArgsFromEnv(env: NodeJS.ProcessEnv = process.env): string[] {
+  const raw = env[CLAUDE_ARGS_ENV];
+  if (raw === undefined || !raw.trim()) return [];
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); }
+  catch { throw new TypeError(`${CLAUDE_ARGS_ENV} must be a JSON array of strings, e.g. ["--chrome"]`); }
+  if (!Array.isArray(parsed)) throw new TypeError(`${CLAUDE_ARGS_ENV} must be a JSON array of strings, e.g. ["--chrome"]`);
+  try { validateArgs(parsed); }
+  catch (e) { throw new TypeError(`${CLAUDE_ARGS_ENV}: ${(e as Error).message}`); }
+  return [...parsed];
+}
+export function command(options: RuntimeOptions, streaming: boolean, prompt?: string): string[] {
+  const args = options.args ?? [];
+  validateArgs(args);
   if (options.resumeSessionId !== undefined && (!options.resumeSessionId.trim() || options.resumeSessionId.includes('\0'))) {
     throw new TypeError('resumeSessionId must be nonempty and contain no NUL');
   }

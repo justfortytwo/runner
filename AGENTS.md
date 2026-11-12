@@ -90,6 +90,10 @@ changes with `npm test` and the typecheck/build. Node `>=20` is required.
 - One-shot `timeoutMs` is an explicit wall-clock limit (no default); timeouts
   return `{ ok: false, text: '', raw: null }`. Sessions have no time limit.
   App env vars like `FORTYTWO_TURN_TIMEOUT` are intentionally **not** read here.
+- `claudeArgsFromEnv()` (command.ts) is the one opt-in exception: it parses
+  `FORTYTWO_CLAUDE_ARGS` (JSON array of strings) for callers that want operator
+  arguments. `createRunner` must never call it itself, so locked-down runs
+  (scheduler's Oneiros worker) are unaffected.
 
 ## Testing gotchas
 

@@ -121,6 +121,17 @@ The caller must keep its own process alive and close sessions during shutdown.
 - `cwd`, `env`, `args`, `resumeSessionId`, `shutdownGraceMs`: runtime defaults.
 - `timeoutMs`: optional one-shot **wall-clock** limit.
 
+`claudeArgsFromEnv(env?)` reads operator-supplied Claude arguments from
+`FORTYTWO_CLAUDE_ARGS`, a JSON array of strings such as `["--chrome"]`, and
+returns them validated (it throws a `TypeError` naming the variable otherwise).
+`createRunner` never reads that variable itself: pass the result as `args` where
+operator arguments should apply, and leave it out for locked-down runs.
+
+```ts
+import { claudeArgsFromEnv, createRunner } from '@justfortytwo/runner';
+const runner = createRunner({ args: claudeArgsFromEnv() });
+```
+
 `run({ prompt, ...options })` and `createSession(options)` accept the runtime
 options. `run` also accepts a per-job `timeoutMs`. Per-call arguments append to
 default arguments; environment overlays are copied onto the parent environment
