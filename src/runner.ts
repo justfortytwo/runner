@@ -3,6 +3,7 @@ import { command, configuration, duration, validatePrompt, type RunnerOptions, t
 import { RunnerSpawnError } from './errors.js';
 import { boundOutputDrain, shutdown } from './lifecycle.js';
 import { RunnerSession } from './session.js';
+import { runCodex, type VersionCache } from './codex/exec.js';
 import type { AgentSession, HeldCall } from './runtime.js';
 export type { RunnerOptions, RunOptions, RuntimeOptions } from './command.js';
 export interface RunResult {
@@ -27,15 +28,18 @@ export interface Runner {
 export function createRunner(opts: RunnerOptions = {}): Runner {
   const defaults = { ...opts, env: { ...opts.env }, args: [...(opts.args ?? [])] };
   const spawn = opts.spawn ?? nodeSpawn;
-  const bin = opts.bin ?? process.env['CLAUDE_BIN'] ?? 'claude';
+  const codex = opts.runtime === 'codex';
+  const bin = opts.bin ?? (codex ? process.env['CODEX_BIN'] ?? 'codex' : process.env['CLAUDE_BIN'] ?? 'claude');
+  const versions: VersionCache = {};
   const defaultTimeout = opts.timeoutMs;
   duration(defaultTimeout, 'timeoutMs');
   const run = async (options: RunOptions): Promise<RunResult> => {
     validatePrompt(options.prompt);
     const config = configuration(defaults, options);
-    const args = command(config, false, options.prompt);
     const timeoutMs = options.timeoutMs ?? defaultTimeout;
     duration(timeoutMs, 'timeoutMs');
+    if (codex) return runCodex(bin, spawn, config, options.prompt, timeoutMs, versions);
+    const args = command(config, false, options.prompt);
     return new Promise((resolve, reject) => {
       let child;
       try { child = spawn(bin, args, { cwd: config.cwd, env: config.env, shell: false, stdio: ['pipe', 'pipe', 'pipe'] }); }
@@ -62,6 +66,8 @@ export function createRunner(opts: RunnerOptions = {}): Runner {
   };
   return {
     run,
-    createSession: (options: RuntimeOptions = {}) => RunnerSession.start(bin, spawn, configuration(defaults, options)),
+    createSession: (options: RuntimeOptions = {}) => codex
+      ? Promise.reject(new Error('codex sessions are not available yet'))
+      : RunnerSession.start(bin, spawn, configuration(defaults, options)),
   };
 }

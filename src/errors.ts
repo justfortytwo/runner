@@ -10,3 +10,7 @@ export class RunnerProtocolError extends Error {
   override name = 'RunnerProtocolError';
   constructor(readonly line: string, cause: unknown) { super('Malformed Claude JSONL output', { cause }); }
 }
+export class RunnerIsolationError extends Error {
+  override name = 'RunnerIsolationError';
+  constructor(reason: string, cause?: unknown) { super(`Cannot guarantee an isolated Codex run: ${reason}`, { cause }); }
+}
