@@ -156,7 +156,8 @@ Options added in 1.1.0 (runtime options, accepted by `createRunner`, `run` and
   waits on a person: approvals are declined, user input and elicitations come back
   empty or cancelled, unknown methods get "method not found" (table in
   [docs/runtime.md](docs/runtime.md)). If a turn sees no output for `turnIdleMs`,
-  the runner interrupts it and then kills the process.
+  the runner interrupts the turn, and kills the app-server only if the turn has
+  still not ended `shutdownGraceMs` after the interrupt.
 - **Defaults**: approval policy `never`, sandbox `workspace-write` with network
   access on, hosted web search disabled. Caller `args` come after these defaults,
   so an operator `-c key=value` overrides them. `--json`, `exec` and
@@ -178,15 +179,19 @@ Options added in 1.1.0 (runtime options, accepted by `createRunner`, `run` and
 `isolated: true` (with `systemPrompt`) removes everything but the model's answer.
 
 - **Claude**: `--safe-mode --tools "" --strict-mcp-config --mcp-config '{"mcpServers":{}}' --disable-slash-commands --no-session-persistence --setting-sources ""`.
+  Caller `args` are kept, so do not pass `claudeArgsFromEnv()` or other
+  operator arguments to isolated Claude runs.
 - **Codex**: `exec --ephemeral --ignore-user-config --ignore-rules`, sandbox
   `read-only`, approval `never`, web search disabled, the tool features switched
   off, and the instructions passed as a model instructions file. The run executes
-  in an empty temp folder (removed afterwards) and ignores caller `args`.
+  in an empty temp folder (removed afterwards) and ignores caller `args`. It
+  always replaces the instructions, whatever `systemPromptMode` says, and it
+  cannot resume a session: `resumeSessionId` throws a `TypeError`.
 
 The Codex recipe was verified against Codex 0.172.x (`CODEX_ISOLATION_TESTED`:
-`>=0.172.0 <0.173.0`). The runner reads `codex --version` once; on any other
-version, a pre-release, or an unreadable version, an isolated run rejects with
-`RunnerIsolationError`. It never falls back to weaker isolation. Isolated Codex
+`>=0.172.0 <0.173.0`). The runner reads `codex --version` on every isolated
+run (nothing is cached); on any other version, a pre-release, or an unreadable
+version, an isolated run rejects with `RunnerIsolationError`. It never falls back to weaker isolation. Isolated Codex
 sessions are refused with the same error: isolation is one-shot only.
 
 ## Options

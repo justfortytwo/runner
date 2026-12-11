@@ -8,8 +8,8 @@ const session = await runner.createSession({ cwd, env, args, resumeSessionId });
 ```
 
 The runner owns the parent agent process and its transport (Claude Code, or
-Codex CLI with `runtime: 'codex'`). The agent CLI owns agent execution, tool permissions, subagents, MCP, plugins, and memory.
-Callers own configuration resolution, scheduling, channels, and persistence.
+Codex CLI with `runtime: 'codex'`). The agent CLI owns agent execution, tool
+permissions, subagents, MCP, plugins, and memory. Callers own configuration resolution, scheduling, channels, and persistence.
 There is no global session registry or orchestration layer.
 
 ## Components
@@ -93,8 +93,8 @@ status `completed`, with `sessionId` and `turnId`). `interrupt()` sends
 `turn/interrupt`: the turn ends with `ok: false` and the session stays usable.
 
 If a turn produces no output for `turnIdleMs` (default 600000), the runner
-interrupts it and, after `shutdownGraceMs`, terminates the process. A process
-exit during a turn releases waiters with an `ok: false` result.
+interrupts the turn. If the turn has still not ended `shutdownGraceMs` after the
+interrupt, the runner terminates the process. A process exit during a turn releases waiters with an `ok: false` result.
 
 ### Server-initiated requests
 

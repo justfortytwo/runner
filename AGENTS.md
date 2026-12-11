@@ -18,7 +18,9 @@ sessions; see `src/codex/` and `docs/runtime.md`). The Claude runtime supports:
 Scope boundary (keep it): Claude Code owns agent execution, tools, permissions,
 subagents, MCP, plugins and memory. Callers own config resolution, scheduling,
 channels and persistence. The runner adds no retries, agent loop, request
-correlation, session registry, daemon or provider-specific branches.
+correlation, session registry or daemon. Runtime-specific code lives in
+the Codex adapter (`src/codex/`), selected by `runtime`; there are no
+model-provider-specific branches.
 
 ## Layout
 
@@ -73,7 +75,8 @@ changes with `npm test` and the typecheck/build. Node `>=20` is required.
 
 - Options merge: per-call `args` append to default `args`; `env` is
   `{ ...process.env, ...defaults.env, ...options.env }`. `bin` defaults to
-  `CLAUDE_BIN` env var or `claude` on PATH.
+  `CLAUDE_BIN` env var or `claude` on PATH (`CODEX_BIN` or `codex` for
+  `runtime: 'codex'`).
 - Spawn always uses an argument array with `shell: false` and piped stdio.
   The runner owns `--input-format`/`--output-format` and rejects them in `args`.
   It never adds permission-bypass flags.
