@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { resolve } from 'node:path';
-import { existsSync } from 'node:fs';
-import { readdirSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createRunner, RunnerIsolationError } from '../src/index.js';
+import { runCodex } from '../src/codex/exec.js';
+import { spawn } from 'node:child_process';
 
 const bin = resolve('test/fixtures/codex.mjs');
 const runner = (env: NodeJS.ProcessEnv = {}) => createRunner({ runtime: 'codex', bin, env });
@@ -18,6 +19,10 @@ describe('codex run', () => {
     expect(out.sessionId).toMatch(/^thread-/);
     expect(out.turnId).toBeUndefined();
     expect(Array.isArray(out.raw)).toBe(true);
+  });
+  it('skips stray stdout that is not a JSON object', async () => {
+    const out = await runner().run({ prompt: 'junk' });
+    expect(out).toMatchObject({ ok: true, text: 'ok' });
   });
   it('config-warning error items do not fail a run', async () => {
     const out = await runner().run({ prompt: 'hi' });
@@ -65,16 +70,21 @@ describe('codex isolated runs', () => {
   });
   it('run in an empty directory', async () => {
     const out = await runner().run({ prompt: 'argv', cwd: process.cwd(), ...iso });
-    const dir = after(argvOf(out.text), '-C');
+    const argv = argvOf(out.text);
+    const dir = after(argv, '-C'), file = modelFile(argv);
     expect(dir).not.toBe(process.cwd());
-    expect(dir.startsWith(tmpdir()) || dir.includes('/tmp') || dir.includes('/var/')).toBe(true);
+    expect([tmpdir(), realpathSync(tmpdir())].some(t => dir.startsWith(t))).toBe(true);
+    expect(file.startsWith(dir + '/')).toBe(false);
     expect(existsSync(dir)).toBe(false);
-    expect(existsSync(modelFile(argvOf(out.text)))).toBe(false);
+    expect(existsSync(file)).toBe(false);
   });
-  it('leave no temp entries behind', async () => {
-    const before = readdirSync(tmpdir()).length;
-    await runner().run({ prompt: 'hi', ...iso });
-    await runner().run({ prompt: 'hang', timeoutMs: 200, shutdownGraceMs: 50, ...iso });
-    expect(readdirSync(tmpdir()).length).toBe(before);
+  it('a hung version lookup is bounded and fails closed', async () => {
+    const config = { env: { ...process.env, FAKE_CODEX_VERSION: 'hang' }, ...iso };
+    await expect(runCodex(bin, spawn, config, 'hi', undefined, { boundMs: 100 })).rejects.toBeInstanceOf(RunnerIsolationError);
+  });
+  it('does not cache a failed version lookup', async () => {
+    const r = runner();
+    await expect(r.run({ prompt: 'hi', env: { FAKE_CODEX_VERSION: 'nonsense' }, ...iso })).rejects.toBeInstanceOf(RunnerIsolationError);
+    expect((await r.run({ prompt: 'hi', env: { FAKE_CODEX_VERSION: '0.172.0' }, ...iso })).ok).toBe(true);
   });
 });

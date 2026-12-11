@@ -2,7 +2,8 @@
 const args = process.argv.slice(2);
 const emit = value => process.stdout.write(JSON.stringify(value) + '\n');
 if (args[0] === '--version') {
-  console.log(`codex-cli ${process.env.FAKE_CODEX_VERSION ?? '0.172.0'}`);
+  if (process.env.FAKE_CODEX_VERSION === 'hang') setInterval(() => {}, 1000);
+  else console.log(`codex-cli ${process.env.FAKE_CODEX_VERSION ?? '0.172.0'}`);
 } else {
   const prompt = args.at(-1);
   const resumed = args[0] === 'exec' && args[1] === 'resume';
@@ -21,6 +22,10 @@ if (args[0] === '--version') {
     process.stdin.on('data', () => {});
     process.stdin.on('end', () => { state = 'closed'; });
     setTimeout(() => { message(state); emit({ type: 'turn.completed', usage: {} }); process.exit(0); }, 200);
+  } else if (prompt === 'junk') {
+    for (const line of ['null', '42', '"x"', '[1]', 'not json']) console.log(line);
+    message('ok');
+    emit({ type: 'turn.completed', usage: {} });
   } else {
     message(prompt === 'argv' ? JSON.stringify(args) : prompt);
     emit({ type: 'turn.completed', usage: {} });

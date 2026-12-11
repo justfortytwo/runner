@@ -11,18 +11,20 @@ import { isolationSupported, parseCodexVersion } from './version.js';
 
 type Spawn = typeof nodeSpawn;
 /** Holds the installed Codex version lookup so one runner asks only once. */
-export interface VersionCache { version?: Promise<string | undefined> }
+export interface VersionCache { version?: string; boundMs?: number }
+const VERSION_BOUND_MS = 10_000;
 
-function readVersion(bin: string, spawn: Spawn, env: NodeJS.ProcessEnv | undefined): Promise<string | undefined> {
+function readVersion(bin: string, spawn: Spawn, env: NodeJS.ProcessEnv | undefined, boundMs: number): Promise<string | undefined> {
   return new Promise(resolve => {
     let out = '';
     let child;
     try { child = spawn(bin, ['--version'], { env, shell: false, stdio: ['ignore', 'pipe', 'ignore'] }); }
     catch { resolve(undefined); return; }
+    const timer = setTimeout(() => { child.kill('SIGKILL'); resolve(undefined); }, boundMs);
     child.stdout?.setEncoding?.('utf8');
     child.stdout?.on('data', (data: string | Buffer) => { out += data.toString(); });
-    child.once('error', () => resolve(undefined));
-    child.once('close', code => resolve(code === 0 ? parseCodexVersion(out) : undefined));
+    child.once('error', () => { clearTimeout(timer); resolve(undefined); });
+    child.once('close', code => { clearTimeout(timer); resolve(code === 0 ? parseCodexVersion(out) : undefined); });
   });
 }
 
@@ -53,8 +55,8 @@ export async function runCodex(bin: string, spawn: Spawn, config: RuntimeOptions
   validatePrompt(prompt);
   duration(timeoutMs, 'timeoutMs');
   if (config.isolated) {
-    versions.version ??= readVersion(bin, spawn, config.env);
-    const version = await versions.version;
+    const version = versions.version ?? await readVersion(bin, spawn, config.env, versions.boundMs ?? VERSION_BOUND_MS);
+    if (version !== undefined) versions.version = version;
     if (!isolationSupported(version)) {
       throw new RunnerIsolationError(version === undefined ? 'the Codex version could not be read' : `Codex ${version} is outside the tested range`);
     }
@@ -92,7 +94,10 @@ export async function runCodex(bin: string, spawn: Spawn, config: RuntimeOptions
         if (timedOut) { resolve({ ok: false, text: '', raw: null }); return; }
         const events: unknown[] = [];
         for (const line of out.split('\n')) {
-          try { events.push(JSON.parse(line)); } catch { /* stray non-JSON output */ }
+          try {
+            const event: unknown = JSON.parse(line);
+            if (typeof event === 'object' && event !== null && !Array.isArray(event)) events.push(event);
+          } catch { /* stray non-JSON output */ }
         }
         resolve(resultFrom(events, code));
       });

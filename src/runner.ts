@@ -36,10 +36,14 @@ export function createRunner(opts: RunnerOptions = {}): Runner {
   const run = async (options: RunOptions): Promise<RunResult> => {
     validatePrompt(options.prompt);
     const config = configuration(defaults, options);
+    if (codex) {
+      const limit = options.timeoutMs ?? defaultTimeout;
+      duration(limit, 'timeoutMs');
+      return runCodex(bin, spawn, config, options.prompt, limit, versions);
+    }
+    const args = command(config, false, options.prompt);
     const timeoutMs = options.timeoutMs ?? defaultTimeout;
     duration(timeoutMs, 'timeoutMs');
-    if (codex) return runCodex(bin, spawn, config, options.prompt, timeoutMs, versions);
-    const args = command(config, false, options.prompt);
     return new Promise((resolve, reject) => {
       let child;
       try { child = spawn(bin, args, { cwd: config.cwd, env: config.env, shell: false, stdio: ['pipe', 'pipe', 'pipe'] }); }
