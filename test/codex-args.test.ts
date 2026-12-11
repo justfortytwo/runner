@@ -6,18 +6,18 @@ const defaults = ['-c', 'approval_policy="never"', '-c', 'sandbox_workspace_writ
 
 describe('codexExecArgs', () => {
   it('builds a plain run', () => {
-    expect(codexExecArgs({ cwd: '/p' }, 'hi')).toEqual(['exec', '--json', '--skip-git-repo-check', '-C', '/p', '-s', 'workspace-write', ...defaults, 'hi']);
+    expect(codexExecArgs({ cwd: '/p' }, 'hi')).toEqual(['exec', '--json', '--skip-git-repo-check', '-C', '/p', '-s', 'workspace-write', ...defaults, '--', 'hi']);
   });
   it('omits -C without cwd', () => {
-    expect(codexExecArgs({}, 'hi')).toEqual(['exec', '--json', '--skip-git-repo-check', '-s', 'workspace-write', ...defaults, 'hi']);
+    expect(codexExecArgs({}, 'hi')).toEqual(['exec', '--json', '--skip-git-repo-check', '-s', 'workspace-write', ...defaults, '--', 'hi']);
   });
   it('resumes a thread without -C or -s', () => {
     expect(codexExecArgs({ cwd: '/p', resumeSessionId: 't1' }, 'hi')).toEqual([
-      'exec', 'resume', 't1', '--json', '--skip-git-repo-check', '-c', 'sandbox_mode="workspace-write"', ...defaults, 'hi']);
+      'exec', 'resume', 't1', '--json', '--skip-git-repo-check', '-c', 'sandbox_mode="workspace-write"', ...defaults, '--', 'hi']);
   });
   it('appends instructions as a TOML string', () => {
     const args = codexExecArgs({ systemPrompt: 'a "b" \\ c' }, 'hi');
-    expect(args.slice(-3)).toEqual(['-c', 'developer_instructions="a \\"b\\" \\\\ c"', 'hi']);
+    expect(args.slice(-4)).toEqual(['-c', 'developer_instructions="a \\"b\\" \\\\ c"', '--', 'hi']);
   });
   it('escapes newlines and control characters', () => {
     const args = codexExecArgs({ systemPrompt: 'l1\nl2\r\t\u0001' }, 'hi');
@@ -33,19 +33,26 @@ describe('codexExecArgs', () => {
   });
   it('puts caller args after defaults', () => {
     const args = codexExecArgs({ args: ['-c', 'web_search="live"'] }, 'hi');
-    expect(args.slice(-3)).toEqual(['-c', 'web_search="live"', 'hi']);
+    expect(args.slice(-4)).toEqual(['-c', 'web_search="live"', '--', 'hi']);
   });
   it('validates caller args and the session id', () => {
     expect(() => codexExecArgs({ args: ['--json'] }, 'hi')).toThrow(TypeError);
     expect(() => codexExecArgs({ resumeSessionId: ' ' }, 'hi')).toThrow(TypeError);
     expect(() => codexExecArgs({ resumeSessionId: 'a\0' }, 'hi')).toThrow(TypeError);
   });
+  it('keeps a dash-leading prompt after --', () => {
+    for (const o of [{}, { resumeSessionId: 't1' }]) expect(codexExecArgs(o, '--help').slice(-2)).toEqual(['--', '--help']);
+    expect(codexExecArgs({ isolated: true, systemPrompt: 'W' }, '--help', '/tmp/w.md').slice(-2)).toEqual(['--', '--help']);
+  });
+  it('refuses a session id that looks like an option', () => {
+    expect(() => codexExecArgs({ resumeSessionId: '-x' }, 'hi')).toThrow(TypeError);
+  });
   it('builds an isolated run', () => {
     const args = codexExecArgs({ isolated: true, systemPrompt: 'W', systemPromptMode: 'replace', cwd: '/empty', args: ['-c', 'x=1'], resumeSessionId: 't1' }, 'p', '/tmp/w.md');
     expect(args).toEqual([
       'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '-C', '/empty',
       '-s', 'read-only', '-c', 'approval_policy="never"', '-c', 'web_search="disabled"', '-c', 'model_instructions_file="/tmp/w.md"',
-      ...CODEX_ISOLATION_FEATURES.flatMap((f) => ['-c', `features.${f}=false`]), 'p']);
+      ...CODEX_ISOLATION_FEATURES.flatMap((f) => ['-c', `features.${f}=false`]), '--', 'p']);
     expect(args).not.toContain('x=1');
     expect(args).not.toContain('resume');
     expect(args.join(' ')).not.toContain('network_access');
@@ -91,6 +98,8 @@ describe('version gate', () => {
   it('parses and gates', () => {
     expect(parseCodexVersion('codex-cli 0.172.0\n')).toBe('0.172.0');
     expect(parseCodexVersion('nope')).toBeUndefined();
+    expect(parseCodexVersion('codex-cli 0.172.0-alpha.1')).toBe('0.172.0-alpha.1');
+    expect(isolationSupported('0.172.0-alpha.1')).toBe(false);
     expect(isolationSupported('0.172.0')).toBe(true);
     expect(isolationSupported('0.172.9')).toBe(true);
     expect(isolationSupported('0.173.0')).toBe(false);

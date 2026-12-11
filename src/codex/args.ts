@@ -34,6 +34,7 @@ function toml(value: string): string {
 
 function checkSession(id: string | undefined): void {
   if (id !== undefined && (!id.trim() || id.includes('\0'))) throw new TypeError('resumeSessionId must be nonempty and contain no NUL');
+  if (id !== undefined && id.startsWith('-')) throw new TypeError("resumeSessionId must not start with '-'");
 }
 
 export function codexExecArgs(o: RuntimeOptions, prompt: string, instructionsFile?: string): string[] {
@@ -43,7 +44,7 @@ export function codexExecArgs(o: RuntimeOptions, prompt: string, instructionsFil
     return ['exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules',
       ...(o.cwd ? ['-C', o.cwd] : []), '-s', 'read-only', '-c', 'approval_policy="never"', '-c', 'web_search="disabled"',
       '-c', `model_instructions_file=${toml(instructionsFile)}`,
-      ...CODEX_ISOLATION_FEATURES.flatMap((f) => ['-c', `features.${f}=false`]), prompt];
+      ...CODEX_ISOLATION_FEATURES.flatMap((f) => ['-c', `features.${f}=false`]), '--', prompt];
   }
   const args = o.args ?? [];
   validateCodexArgs(args);
@@ -58,7 +59,7 @@ export function codexExecArgs(o: RuntimeOptions, prompt: string, instructionsFil
     else instructions = ['-c', `model_instructions_file=${toml(instructionsFile)}`];
   }
   return [...head, '-c', 'approval_policy="never"', '-c', 'sandbox_workspace_write.network_access=true', '-c', 'web_search="disabled"',
-    ...instructions, ...args, prompt];
+    ...instructions, ...args, '--', prompt];
 }
 
 export function codexThreadParams(o: RuntimeOptions): Record<string, unknown> {

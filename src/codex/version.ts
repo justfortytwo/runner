@@ -3,7 +3,7 @@ export const CODEX_ISOLATION_TESTED = { min: '0.172.0', maxExclusive: '0.173.0' 
 
 /** `codex-cli 0.172.0` -> `0.172.0`. */
 export function parseCodexVersion(output: string): string | undefined {
-  return /\b(\d+\.\d+\.\d+)\b/.exec(output)?.[1];
+  return /\b(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]*)?)/.exec(output)?.[1];
 }
 
 function compare(a: string, b: string): number {
