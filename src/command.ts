@@ -1,4 +1,5 @@
 import type { spawn } from 'node:child_process';
+import type { Runtime } from './runtime.js';
 
 export interface RuntimeOptions {
   cwd?: string;
@@ -7,10 +8,18 @@ export interface RuntimeOptions {
   resumeSessionId?: string;
   /** Grace period for EOF and then SIGTERM, in milliseconds. Default 1000. */
   shutdownGraceMs?: number;
+  /** Instructions for the agent; appended to the default prompt unless systemPromptMode is 'replace'. */
+  systemPrompt?: string;
+  systemPromptMode?: 'append' | 'replace';
+  /** Lock the run down: no tools, MCP, slash commands, settings or session persistence. Needs systemPrompt. */
+  isolated?: boolean;
+  /** Codex only: idle limit for one turn in milliseconds. Default 600000. */
+  turnIdleMs?: number;
 }
 export interface RunnerOptions extends RuntimeOptions {
   spawn?: typeof spawn;
   bin?: string;
+  runtime?: Runtime;
   /** Explicit one-shot wall-clock limit. Undefined means no limit. */
   timeoutMs?: number;
 }
@@ -30,8 +39,13 @@ export function configuration(defaults: RunnerOptions, options: RuntimeOptions):
     args: [...(defaults.args ?? []), ...(options.args ?? [])],
     resumeSessionId: options.resumeSessionId ?? defaults.resumeSessionId,
     shutdownGraceMs: options.shutdownGraceMs ?? defaults.shutdownGraceMs,
+    systemPrompt: options.systemPrompt ?? defaults.systemPrompt,
+    systemPromptMode: options.systemPromptMode ?? defaults.systemPromptMode,
+    isolated: options.isolated ?? defaults.isolated,
+    turnIdleMs: options.turnIdleMs ?? defaults.turnIdleMs,
   };
   duration(config.shutdownGraceMs, 'shutdownGraceMs');
+  duration(config.turnIdleMs, 'turnIdleMs');
   return config;
 }
 /** Extra Claude arguments must be plain strings and leave the runner's own flags alone. */
@@ -70,8 +84,13 @@ export function command(options: RuntimeOptions, streaming: boolean, prompt?: st
   if (options.resumeSessionId !== undefined && (!options.resumeSessionId.trim() || options.resumeSessionId.includes('\0'))) {
     throw new TypeError('resumeSessionId must be nonempty and contain no NUL');
   }
+  if (options.isolated && options.systemPrompt === undefined) throw new TypeError('isolated runs need a systemPrompt');
+  const isolated = options.isolated ? ['--safe-mode', '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
+    '--disable-slash-commands', '--no-session-persistence', '--setting-sources', ''] : [];
+  const system = options.systemPrompt === undefined ? []
+    : [options.systemPromptMode === 'replace' ? '--system-prompt' : '--append-system-prompt', options.systemPrompt];
   return ['-p', ...(streaming ? ['--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--replay-user-messages'] : ['--output-format', 'json']),
-    ...args, ...(options.resumeSessionId ? ['--resume', options.resumeSessionId] : []),
+    ...isolated, ...system, ...args, ...(options.resumeSessionId ? ['--resume', options.resumeSessionId] : []),
     ...(prompt === undefined ? [] : [prompt])];
 }
 export function validatePrompt(prompt: string): void {

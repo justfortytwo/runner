@@ -5,8 +5,9 @@ import { command, validatePrompt, type RuntimeOptions } from './command.js';
 import { RunnerClosedError, RunnerProtocolError, RunnerSpawnError } from './errors.js';
 import { boundOutputDrain, shutdown } from './lifecycle.js';
 import { resultFrom, type RunResult } from './runner.js';
+import type { AgentSession, SessionEvents, SessionState } from './runtime.js';
 
-export type SessionState = 'starting' | 'ready' | 'running' | 'closed' | 'failed';
+export type { SessionState } from './runtime.js';
 export type RunnerEvent =
   | { type: 'raw'; data: unknown }
   | { type: 'assistant'; text: string; raw: unknown }
@@ -16,14 +17,8 @@ export type RunnerEvent =
   | { type: 'stderr'; text: string }
   | { type: 'exit'; code: number | null; signal: string | null }
   | { type: 'error'; error: Error };
-type AssistantEvent = Extract<RunnerEvent, { type: 'assistant' }>;
-type ExitEvent = Extract<RunnerEvent, { type: 'exit' }>;
-interface SessionEvents {
-  event: [RunnerEvent]; raw: [unknown]; assistant: [AssistantEvent];
-  result: [RunResult]; stderr: [string]; exit: [ExitEvent]; error: [Error];
-}
 
-export class RunnerSession extends EventEmitter<SessionEvents> {
+export class RunnerSession extends EventEmitter<SessionEvents> implements AgentSession {
   private currentState: SessionState = 'starting';
   private id?: string;
   private activity = Date.now();
@@ -114,6 +109,9 @@ export class RunnerSession extends EventEmitter<SessionEvents> {
     }
     return this.completion;
   }
+
+  /** Claude has no turn-level interrupt in stream-json, so this closes the session; resume by `sessionId`. */
+  interrupt(): Promise<void> { return this.close(); }
 
   private assertWritable(): void {
     if (this.closing || this.exited || this.finished || this.inputError || this.child.stdin?.destroyed || this.child.stdin?.writableEnded) {

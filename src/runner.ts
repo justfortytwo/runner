@@ -3,15 +3,26 @@ import { command, configuration, duration, validatePrompt, type RunnerOptions, t
 import { RunnerSpawnError } from './errors.js';
 import { boundOutputDrain, shutdown } from './lifecycle.js';
 import { RunnerSession } from './session.js';
+import type { AgentSession, HeldCall } from './runtime.js';
 export type { RunnerOptions, RunOptions, RuntimeOptions } from './command.js';
-export interface RunResult { ok: boolean; text: string; raw: unknown }
+export interface RunResult {
+  ok: boolean; text: string; raw: unknown;
+  sessionId?: string; turnId?: string; nativeHeld?: HeldCall;
+}
 export function resultFrom(raw: unknown, success = true): RunResult {
-  const value = raw as { result?: unknown; is_error?: unknown } | null;
-  return { ok: success && !value?.is_error, text: typeof value?.result === 'string' ? value.result : '', raw };
+  const value = raw as { result?: unknown; is_error?: unknown; session_id?: unknown; stop_reason?: unknown; deferred_tool_use?: { id?: unknown; name?: unknown; input?: unknown } } | null;
+  const result: RunResult = { ok: success && !value?.is_error, text: typeof value?.result === 'string' ? value.result : '', raw };
+  if (typeof value?.session_id === 'string') result.sessionId = value.session_id;
+  const held = value?.deferred_tool_use;
+  if (value?.stop_reason === 'tool_deferred' && typeof held?.name === 'string') {
+    result.nativeHeld = { id: typeof held.id === 'string' ? held.id : '', name: held.name,
+      input: held.input && typeof held.input === 'object' ? held.input as Record<string, unknown> : {} };
+  }
+  return result;
 }
 export interface Runner {
   run(options: RunOptions): Promise<RunResult>;
-  createSession(options?: RuntimeOptions): Promise<RunnerSession>;
+  createSession(options?: RuntimeOptions): Promise<AgentSession>;
 }
 export function createRunner(opts: RunnerOptions = {}): Runner {
   const defaults = { ...opts, env: { ...opts.env }, args: [...(opts.args ?? [])] };

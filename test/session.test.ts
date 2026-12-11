@@ -145,6 +145,11 @@ describe('transport edge cases', () => {
     await expect(s.send('late')).rejects.toThrow(/closed/i);
     await closed;
   });
+  it('interrupt closes a claude session', async () => {
+    const s = await start();
+    await s.interrupt();
+    expect(s.state).toBe('closed');
+  });
   it('one-shot timeout waits for termination; spawn failures reject', async () => {
     const runner = createRunner({ bin });
     expect((await runner.run({ prompt: 'hang', timeoutMs: 100, shutdownGraceMs: 20 })).ok).toBe(false);
