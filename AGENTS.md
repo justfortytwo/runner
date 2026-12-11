@@ -4,8 +4,10 @@ Guidance for AI coding agents working in this repository.
 
 ## Purpose
 
-`@justfortytwo/runner` is a thin lifecycle and JSONL transport layer around the
-Claude Code CLI (`claude`). It supports:
+`@justfortytwo/runner` is a thin lifecycle and transport layer around the
+Claude Code CLI (`claude`) and, with `createRunner({ runtime: 'codex' })`, the
+OpenAI Codex CLI (`codex exec --json` for one-shot jobs, `codex app-server` for
+sessions; see `src/codex/` and `docs/runtime.md`). The Claude runtime supports:
 
 - **One-shot jobs** — `runner.run({ prompt, ... })` spawns `claude -p --output-format json`
   and returns `RunResult { ok, text, raw }`.
@@ -27,7 +29,9 @@ src/
   command.ts    Option types, option merging/validation, CLI argument construction
   session.ts    RunnerSession: state, serialized stdin writes, JSONL parsing, events
   lifecycle.ts  Shutdown escalation (EOF -> SIGTERM -> SIGKILL), bounded drain
-  errors.ts     RunnerSpawnError, RunnerClosedError, RunnerProtocolError
+  errors.ts     RunnerSpawnError, RunnerClosedError, RunnerProtocolError, RunnerIsolationError
+  runtime.ts    Runtime type, runtimeFromEnv, AgentSession interface
+  codex/        Codex adapter: args, version gate, exec (one-shot), rpc, session
 test/
   runner.test.ts       One-shot tests (mostly via injected fake `spawn`)
   session.test.ts      Session tests against a real child process
@@ -102,7 +106,8 @@ changes with `npm test` and the typecheck/build. Node `>=20` is required.
 - The fixture changes behavior based on the user message text (`fragment`,
   `inherited-pipes`, `exit`, `bad`, `stubborn`) or a final one-shot arg of
   `hang`. Extend it the same way when adding lifecycle tests.
-- Tests never call the real `claude` binary; keep it that way.
+- Tests never call the real `claude` binary; keep it that way. The only test that
+  runs a real agent is `test/codex-e2e.test.ts`, opt-in via `RUNNER_CODEX_E2E=1`.
 
 ## Relation to sibling repos
 

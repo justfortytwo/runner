@@ -1,9 +1,9 @@
 # @justfortytwo/runner
 
-A small lifecycle and transport layer around Claude Code. Supports one-shot jobs
-and persistent JSONL sessions. Claude Code owns agent execution, tools, permissions,
-subagents, MCP, plugins, and memory. Callers own channels, scheduling, profiles,
-and persistence.
+A small lifecycle and transport layer around Claude Code and, as a second
+runtime, OpenAI Codex CLI. Supports one-shot jobs and persistent sessions. The
+agent CLI owns agent execution, tools, permissions, subagents, MCP, plugins, and
+memory. Callers own channels, scheduling, profiles, and persistence.
 
 ## One-shot jobs
 
@@ -19,7 +19,8 @@ const result = await runner.run({
 });
 ```
 
-`run()` returns `RunResult`: `{ ok: boolean, text: string, raw: unknown }`.
+`run()` returns `RunResult`: `{ ok: boolean, text: string, raw: unknown }`, plus
+`sessionId`, `turnId` and `nativeHeld` when known (see [Runtimes](#runtimes)).
 `ok` requires exit code zero and no `is_error` in Claude's JSON. Invalid JSON
 returns `ok: false`, the output as `text`, and `raw: null`. Spawn failures reject
 with `RunnerSpawnError`; invalid input/options reject with `TypeError`.
@@ -112,13 +113,91 @@ owned/signaled: descendants remain Claude's responsibility. No detached process,
 daemon, global session registry, or process-tree orchestration is created.
 The caller must keep its own process alive and close sessions during shutdown.
 
+## Runtimes
+
+`createRunner({ runtime: 'codex' })` drives OpenAI Codex CLI instead of Claude
+Code; the default is `'claude'`. The binary is `opts.bin`, else `CODEX_BIN`, else
+`codex` on PATH (Claude: `opts.bin`, `CLAUDE_BIN`, `claude`). The same
+`run()` / `createSession()` API and `RunResult` shape serve both runtimes.
+
+`createRunner` does not read the environment to pick a runtime. A caller that
+wants an operator switch passes `runtimeFromEnv()`, which maps `FORTYTWO_RUNTIME`
+(`claude` or `codex`; unset or empty means `claude`; anything else throws a
+`TypeError`):
+
+```ts
+import { createRunner, runtimeFromEnv } from '@justfortytwo/runner';
+const runner = createRunner({ runtime: runtimeFromEnv() });
+```
+
+Options added in 1.1.0 (runtime options, accepted by `createRunner`, `run` and
+`createSession`):
+
+| Option | Meaning |
+| --- | --- |
+| `systemPrompt` | Instructions for the agent. |
+| `systemPromptMode` | `'append'` (default) adds to the runtime's own prompt; `'replace'` replaces it. |
+| `isolated` | Lock the run down to a plain answer. Needs `systemPrompt`. One-shot only on Codex. |
+| `turnIdleMs` | Codex sessions: idle limit for one turn, default 600000 (10 minutes). |
+
+`RunResult` gained optional fields: `sessionId` (resume handle), `turnId`
+(Codex sessions only; one-shot Codex runs have none) and `nativeHeld` (Claude
+`tool_deferred`: `{ id, name, input }` of the tool call Claude held).
+
+### Codex
+
+- **One-shot** runs use `codex exec --json`. Resuming uses
+  `codex exec resume <id>`; its sandbox is set through `-c sandbox_mode` and the
+  folder comes from the process cwd. A run is `ok` only on `turn.completed` with
+  exit code 0. Config-warning `error` items do not fail a run.
+- **Sessions** use `codex app-server` (JSON-RPC over stdio). `send()` during a
+  running turn steers it; a steer Codex rejects is delivered as a new turn.
+  The runner answers every request the server initiates itself, so a turn never
+  waits on a person: approvals are declined, user input and elicitations come back
+  empty or cancelled, unknown methods get "method not found" (table in
+  [docs/runtime.md](docs/runtime.md)). If a turn sees no output for `turnIdleMs`,
+  the runner interrupts it and then kills the process.
+- **Defaults**: approval policy `never`, sandbox `workspace-write` with network
+  access on, hosted web search disabled. Caller `args` come after these defaults,
+  so an operator `-c key=value` overrides them. `--json`, `exec` and
+  `app-server` belong to the runner and are refused in `args`. The prompt is
+  passed after `--`.
+- **MCP note**: under approval `never`, Codex fails MCP tool calls unless the
+  server's entry in the Codex config sets `default_tools_approval_mode = "approve"`.
+  That config belongs to whoever writes it, not to runner.
+
+### `interrupt()`
+
+| Runtime | Effect |
+| --- | --- |
+| Codex | Interrupts the running turn; the session stays open. The turn's `result` has `ok: false`. |
+| Claude | Closes the session. Resume the conversation with `resumeSessionId`. |
+
+### Isolation
+
+`isolated: true` (with `systemPrompt`) removes everything but the model's answer.
+
+- **Claude**: `--safe-mode --tools "" --strict-mcp-config --mcp-config '{"mcpServers":{}}' --disable-slash-commands --no-session-persistence --setting-sources ""`.
+- **Codex**: `exec --ephemeral --ignore-user-config --ignore-rules`, sandbox
+  `read-only`, approval `never`, web search disabled, the tool features switched
+  off, and the instructions passed as a model instructions file. The run executes
+  in an empty temp folder (removed afterwards) and ignores caller `args`.
+
+The Codex recipe was verified against Codex 0.172.x (`CODEX_ISOLATION_TESTED`:
+`>=0.172.0 <0.173.0`). The runner reads `codex --version` once; on any other
+version, a pre-release, or an unreadable version, an isolated run rejects with
+`RunnerIsolationError`. It never falls back to weaker isolation. Isolated Codex
+sessions are refused with the same error: isolation is one-shot only.
+
 ## Options
 
 `createRunner(defaults)` accepts:
 
-- `bin`: executable path; defaults to `CLAUDE_BIN` or `claude`.
+- `runtime`: `'claude'` (default) or `'codex'`.
+- `bin`: executable path; defaults to `CLAUDE_BIN` or `claude` (`CODEX_BIN` or `codex` for Codex).
 - `spawn`: injectable `child_process.spawn` implementation for tests.
-- `cwd`, `env`, `args`, `resumeSessionId`, `shutdownGraceMs`: runtime defaults.
+- `cwd`, `env`, `args`, `resumeSessionId`, `shutdownGraceMs`, `systemPrompt`,
+  `systemPromptMode`, `isolated`, `turnIdleMs`: runtime defaults.
 - `timeoutMs`: optional one-shot **wall-clock** limit.
 
 `claudeArgsFromEnv(env?)` reads operator-supplied Claude arguments from
@@ -165,5 +244,12 @@ npm test
 npm run build
 ```
 
-Tests use a local fake executable and controlled streams; no Claude installation,
-API credentials, or network access is required for the test suite.
+Tests use local fake executables and controlled streams; no Claude or Codex
+installation, API credentials, or network access is required for the test suite.
+
+An opt-in smoke test drives the real `codex` binary (a few model turns on your
+Codex account). It is skipped unless the variable is set:
+
+```sh
+RUNNER_CODEX_E2E=1 npx vitest run test/codex-e2e.test.ts
+```

@@ -7,8 +7,8 @@ const result = await runner.run({ prompt, cwd, env, args });
 const session = await runner.createSession({ cwd, env, args, resumeSessionId });
 ```
 
-The runner owns the parent Claude Code process and its transport. Claude Code
-owns agent execution, tool permissions, subagents, MCP, plugins, and memory.
+The runner owns the parent agent process and its transport (Claude Code, or
+Codex CLI with `runtime: 'codex'`). The agent CLI owns agent execution, tool permissions, subagents, MCP, plugins, and memory.
 Callers own configuration resolution, scheduling, channels, and persistence.
 There is no global session registry or orchestration layer.
 
@@ -20,8 +20,19 @@ There is no global session registry or orchestration layer.
 | `src/command.ts` | Runtime option snapshots, validation, argument construction |
 | `src/session.ts` | Session state, serialized input, JSONL parsing, output events |
 | `src/lifecycle.ts` | Shutdown escalation and bounded output draining |
-| `src/errors.ts` | Spawn, protocol, and closed-input errors |
+| `src/errors.ts` | Spawn, protocol, closed-input, and isolation errors |
+| `src/runtime.ts` | `Runtime` type, `runtimeFromEnv()`, the `AgentSession` interface |
 | `src/index.ts` | Public exports |
+
+Codex adapter (`runtime: 'codex'`), the same lifecycle with a different transport:
+
+| Module | Responsibility |
+| --- | --- |
+| `src/codex/args.ts` | `codex exec` arguments, app-server thread parameters, isolation recipe, argument validation |
+| `src/codex/version.ts` | `codex --version` parsing and the isolation-tested range (`CODEX_ISOLATION_TESTED`) |
+| `src/codex/exec.ts` | One-shot runs over `codex exec --json`: temp folders, version gate, event folding into `RunResult` |
+| `src/codex/rpc.ts` | Line-delimited JSON-RPC client; answers every server-initiated request |
+| `src/codex/session.ts` | `CodexSession` over `codex app-server`: turns, steering, interrupt, idle backstop |
 
 Each session owns its child, input queue, parser, timestamps, identity, exit
 information, and configuration snapshot. Independent sessions share no mutable
@@ -70,6 +81,38 @@ must still close the session to terminate a parent that remains alive.
 stdout chunks, stderr, and final process cleanup. `exitCode` and `exitSignal` are
 null until known. A result's `ok` concerns that turn; the later parent exit is a
 separate event.
+
+## Codex sessions
+
+`CodexSession` starts `codex app-server`, sends `initialize`, then `thread/start`
+(or `thread/resume` for `resumeSessionId`). `createSession()` resolves once the
+thread id is known. `send()` writes `turn/start`, or `turn/steer` when a turn is
+running; if Codex rejects the steer, the text is delivered as a new turn after
+the running one ends. `turn/completed` produces the `result` event (`ok` only for
+status `completed`, with `sessionId` and `turnId`). `interrupt()` sends
+`turn/interrupt`: the turn ends with `ok: false` and the session stays usable.
+
+If a turn produces no output for `turnIdleMs` (default 600000), the runner
+interrupts it and, after `shutdownGraceMs`, terminates the process. A process
+exit during a turn releases waiters with an `ok: false` result.
+
+### Server-initiated requests
+
+The app-server may ask the client to decide something. The runner never waits on
+a person: `answerServerRequest` replies to each request itself, and publishes the
+reply as a `raw` event `{ answered, reply }`.
+
+| Request method | Reply |
+| --- | --- |
+| `item/commandExecution/requestApproval` | `{ decision: 'decline' }` |
+| `item/fileChange/requestApproval` | `{ decision: 'decline' }` |
+| `execCommandApproval` | `{ decision: 'denied' }` |
+| `applyPatchApproval` | `{ decision: 'denied' }` |
+| `item/permissions/requestApproval` | `{ permissions: {} }` |
+| `item/tool/requestUserInput` | `{ answers: {} }` |
+| `mcpServer/elicitation/request` | `{ action: 'cancel' }` |
+| `item/tool/call` | `{ success: false, contentItems: [] }` |
+| any other method | JSON-RPC error `-32601`, `Method not found: <method>` |
 
 ## Shutdown and time limits
 
