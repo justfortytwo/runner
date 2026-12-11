@@ -4,6 +4,7 @@ import { RunnerSpawnError } from './errors.js';
 import { boundOutputDrain, shutdown } from './lifecycle.js';
 import { RunnerSession } from './session.js';
 import { runCodex, type VersionCache } from './codex/exec.js';
+import { CodexSession } from './codex/session.js';
 import type { AgentSession, HeldCall } from './runtime.js';
 export type { RunnerOptions, RunOptions, RuntimeOptions } from './command.js';
 export interface RunResult {
@@ -71,7 +72,7 @@ export function createRunner(opts: RunnerOptions = {}): Runner {
   return {
     run,
     createSession: (options: RuntimeOptions = {}) => codex
-      ? Promise.reject(new Error('codex sessions are not available yet'))
+      ? CodexSession.start(bin, spawn, configuration(defaults, options))
       : RunnerSession.start(bin, spawn, configuration(defaults, options)),
   };
 }

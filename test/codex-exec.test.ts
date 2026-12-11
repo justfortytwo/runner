@@ -50,9 +50,6 @@ describe('codex run', () => {
     const out = await runner().run({ prompt: 'argv', systemPrompt: 'W', systemPromptMode: 'replace' });
     expect(existsSync(modelFile(argvOf(out.text)))).toBe(false);
   });
-  it('createSession is not available yet', async () => {
-    await expect(runner().createSession()).rejects.toThrow('codex sessions are not available yet');
-  });
 });
 
 describe('codex isolated runs', () => {

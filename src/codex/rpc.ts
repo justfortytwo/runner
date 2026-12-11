@@ -43,13 +43,14 @@ export class CodexRpc extends EventEmitter<{ notification: [RpcMessage]; raw: [u
     this.lines.on('close', () => this.close(new RunnerClosedError()));
   }
 
-  request(method: string, params: unknown): Promise<any> {
+  /** `written` runs once the request line has been flushed to the output stream. */
+  request(method: string, params: unknown, written?: () => void): Promise<any> {
     if (this.closed) return Promise.reject(this.closed);
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
       this.write({ id, method, params }, err => {
-        if (!err) return;
+        if (!err) { written?.(); return; }
         this.pending.delete(id);
         reject(err);
       });

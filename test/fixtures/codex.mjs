@@ -4,6 +4,8 @@ const emit = value => process.stdout.write(JSON.stringify(value) + '\n');
 if (args[0] === '--version') {
   if (process.env.FAKE_CODEX_VERSION === 'hang') setInterval(() => {}, 1000);
   else console.log(`codex-cli ${process.env.FAKE_CODEX_VERSION ?? '0.172.0'}`);
+} else if (args[0] === 'app-server') {
+  appServer();
 } else {
   const prompt = args.at(-1);
   const resumed = args[0] === 'exec' && args[1] === 'resume';
@@ -30,4 +32,74 @@ if (args[0] === '--version') {
     message(prompt === 'argv' ? JSON.stringify(args) : prompt);
     emit({ type: 'turn.completed', usage: {} });
   }
+}
+
+function appServer() {
+  const threadId = `thread-${process.pid}`;
+  const received = [];
+  const asks = new Map();
+  let turns = 0, asked = 0, steerFail = false, turn = null;
+  const reply = (id, result) => emit({ id, result });
+  const fail = (id, message) => emit({ id, error: { code: -32000, message } });
+  const complete = (status, text, phase = 'final_answer') => {
+    const current = turn; turn = null;
+    clearInterval(current.timer);
+    const items = text === undefined || phase === null ? [] : [{ type: 'agentMessage', id: 'msg', text, phase }];
+    if (text !== undefined) emit({ method: 'item/completed', params: { threadId: current.thread, turnId: current.id, item: { type: 'agentMessage', id: 'msg', text } } });
+    emit({ method: 'turn/completed', params: { threadId: current.thread, turn: { id: current.id, items, status }, received } });
+  };
+  const run = (text) => {
+    if (text === 'slow' || text === 'steerfail') {
+      turn.timer = setInterval(() => emit({ method: 'item/agentMessage/delta', params: { threadId: turn.thread, turnId: turn.id, itemId: 'msg', delta: '.' } }), 50);
+      if (text === 'steerfail') steerFail = true;
+    } else if (text === 'silent') { /* waits for steer or interrupt */ }
+    else if (text === 'deaf') turn.deaf = true;
+    else if (text === 'crash') process.stdout.write('', () => process.exit(3));
+    else if (text.startsWith('ask:')) {
+      const id = `srv-${++asked}`;
+      asks.set(id, msg => complete('completed', JSON.stringify(msg.result ?? msg.error)));
+      emit({ id, method: text.slice(4), params: { threadId: turn.thread, turnId: turn.id } });
+    } else if (text === 'nophase') complete('completed', 'nophase', null);
+    else complete('completed', text === 'argv' ? JSON.stringify(args) : text);
+  };
+  const handle = (msg) => {
+    const { id, method, params } = msg;
+    if (method === undefined) { asks.get(id)?.(msg); asks.delete(id); return; }
+    if (method === 'initialize') reply(id, { userAgent: 'fake' });
+    else if (method === 'thread/start') setTimeout(() => reply(id, { thread: { id: threadId } }), Number(process.env.FAKE_CODEX_SLOW_START ?? 0));
+    else if (method === 'thread/resume') reply(id, { thread: { id: params.threadId } });
+    else if (method === 'turn/start') {
+      const text = params.input[0].text;
+      if (text === 'startfail') { fail(id, 'turn/start refused: startfail'); return; }
+      turn = { id: `turn-${++turns}`, thread: params.threadId, timer: undefined, deaf: false };
+      reply(id, { turn: { id: turn.id } });
+      run(text);
+    } else if (method === 'turn/steer') {
+      if (steerFail || !turn || turn.id !== params.expectedTurnId) {
+        if (steerFail && turn) complete('completed', 'steerfail');
+        steerFail = false;
+        fail(id, 'no active turn to steer');
+        return;
+      }
+      reply(id, { turnId: turn.id });
+      complete('completed', params.input[0].text);
+    } else if (method === 'turn/interrupt') {
+      reply(id, {});
+      if (turn && !turn.deaf) complete('interrupted');
+    }
+  };
+  let buffer = '';
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', chunk => {
+    buffer += chunk;
+    let index;
+    while ((index = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, index); buffer = buffer.slice(index + 1);
+      if (!line.trim()) continue;
+      const msg = JSON.parse(line);
+      received.push(msg);
+      handle(msg);
+    }
+  });
+  process.stdin.on('end', () => process.exit(0));
 }
