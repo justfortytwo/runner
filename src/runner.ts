@@ -3,7 +3,7 @@ import { command, configuration, duration, validatePrompt, type RunnerOptions, t
 import { RunnerSpawnError } from './errors.js';
 import { boundOutputDrain, shutdown } from './lifecycle.js';
 import { RunnerSession } from './session.js';
-import { runCodex, type VersionCache } from './codex/exec.js';
+import { runCodex } from './codex/exec.js';
 import { CodexSession } from './codex/session.js';
 import type { AgentSession, HeldCall } from './runtime.js';
 export type { RunnerOptions, RunOptions, RuntimeOptions } from './command.js';
@@ -31,7 +31,6 @@ export function createRunner(opts: RunnerOptions = {}): Runner {
   const spawn = opts.spawn ?? nodeSpawn;
   const codex = opts.runtime === 'codex';
   const bin = opts.bin ?? (codex ? process.env['CODEX_BIN'] ?? 'codex' : process.env['CLAUDE_BIN'] ?? 'claude');
-  const versions: VersionCache = {};
   const defaultTimeout = opts.timeoutMs;
   duration(defaultTimeout, 'timeoutMs');
   const run = async (options: RunOptions): Promise<RunResult> => {
@@ -40,7 +39,7 @@ export function createRunner(opts: RunnerOptions = {}): Runner {
     if (codex) {
       const limit = options.timeoutMs ?? defaultTimeout;
       duration(limit, 'timeoutMs');
-      return runCodex(bin, spawn, config, options.prompt, limit, versions);
+      return runCodex(bin, spawn, config, options.prompt, limit);
     }
     const args = command(config, false, options.prompt);
     const timeoutMs = options.timeoutMs ?? defaultTimeout;

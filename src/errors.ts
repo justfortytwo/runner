@@ -1,6 +1,6 @@
 export class RunnerSpawnError extends Error {
   override name = 'RunnerSpawnError';
-  constructor(cause: unknown) { super('Failed to spawn Claude Code', { cause }); }
+  constructor(cause: unknown, runtime = 'Claude Code') { super(`Failed to spawn ${runtime}`, { cause }); }
 }
 export class RunnerClosedError extends Error {
   override name = 'RunnerClosedError';
@@ -8,7 +8,7 @@ export class RunnerClosedError extends Error {
 }
 export class RunnerProtocolError extends Error {
   override name = 'RunnerProtocolError';
-  constructor(readonly line: string, cause: unknown) { super('Malformed Claude JSONL output', { cause }); }
+  constructor(readonly line: string, cause: unknown, runtime = 'Claude') { super(`Malformed ${runtime} JSONL output`, { cause }); }
 }
 export class RunnerIsolationError extends Error {
   override name = 'RunnerIsolationError';

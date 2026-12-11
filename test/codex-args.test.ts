@@ -48,7 +48,7 @@ describe('codexExecArgs', () => {
     expect(() => codexExecArgs({ resumeSessionId: '-x' }, 'hi')).toThrow(TypeError);
   });
   it('builds an isolated run', () => {
-    const args = codexExecArgs({ isolated: true, systemPrompt: 'W', systemPromptMode: 'replace', cwd: '/empty', args: ['-c', 'x=1'], resumeSessionId: 't1' }, 'p', '/tmp/w.md');
+    const args = codexExecArgs({ isolated: true, systemPrompt: 'W', systemPromptMode: 'replace', cwd: '/empty', args: ['-c', 'x=1'] }, 'p', '/tmp/w.md');
     expect(args).toEqual([
       'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '-C', '/empty',
       '-s', 'read-only', '-c', 'approval_policy="never"', '-c', 'web_search="disabled"', '-c', 'model_instructions_file="/tmp/w.md"',
@@ -56,6 +56,17 @@ describe('codexExecArgs', () => {
     expect(args).not.toContain('x=1');
     expect(args).not.toContain('resume');
     expect(args.join(' ')).not.toContain('network_access');
+  });
+  it('isolated runs cannot resume a session', () => {
+    expect(() => codexExecArgs({ isolated: true, systemPrompt: 'W', resumeSessionId: 't1' }, 'p', '/tmp/w.md')).toThrow('isolated runs cannot resume a session');
+  });
+  it('isolated runs always replace the instructions, whatever the mode', () => {
+    const args = codexExecArgs({ isolated: true, systemPrompt: 'W', systemPromptMode: 'append' }, 'p', '/tmp/w.md');
+    expect(args).toContain('model_instructions_file="/tmp/w.md"');
+    expect(args.some((a) => a.startsWith('developer_instructions'))).toBe(false);
+  });
+  it('session thread params still honour resume and mode when not isolated', () => {
+    expect(codexThreadParams({ systemPrompt: 'S', systemPromptMode: 'append', resumeSessionId: 't1' })).toMatchObject({ developerInstructions: 'S' });
   });
   it('isolated runs need a systemPrompt and an instructions file', () => {
     expect(() => codexExecArgs({ isolated: true }, 'p', '/tmp/w.md')).toThrow('isolated runs need a systemPrompt');

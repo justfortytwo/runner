@@ -86,10 +86,10 @@ export class CodexRpc extends EventEmitter<{ notification: [RpcMessage]; raw: [u
     if (this.closed || !line.trim()) return;
     let message: unknown;
     try { message = JSON.parse(line); }
-    catch (cause) { this.safeEmit('raw', line); this.safeEmit('protocolError', new RunnerProtocolError(line, cause)); return; }
+    catch (cause) { this.safeEmit('raw', line); this.safeEmit('protocolError', new RunnerProtocolError(line, cause, 'Codex CLI')); return; }
     if (typeof message !== 'object' || message === null || Array.isArray(message)) {
       this.safeEmit('raw', line);
-      this.safeEmit('protocolError', new RunnerProtocolError(line, new TypeError('Not a JSON object')));
+      this.safeEmit('protocolError', new RunnerProtocolError(line, new TypeError('Not a JSON object'), 'Codex CLI'));
       return;
     }
     const msg = message as RpcMessage;

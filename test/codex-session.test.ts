@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { resolve } from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { createRunner, RunnerClosedError, RunnerIsolationError } from '../src/index.js';
 import { configuration } from '../src/command.js';
 import { codexThreadParams } from '../src/codex/args.js';
@@ -212,6 +212,23 @@ describe('codex session', () => {
     await expect(s.send('late')).rejects.toBeInstanceOf(RunnerClosedError);
     await s.interrupt();
   }, 5000);
+
+  it('a crash stays failed when close() is called after the process exit event', async () => {
+    let child: ChildProcess | undefined;
+    const spy = ((...a: Parameters<typeof spawn>) => (child = spawn(...a))) as typeof spawn;
+    const s = await createRunner({ runtime: 'codex', bin, spawn: spy }).createSession();
+    sessions.push(s);
+    const closed = new Promise<void>(resolve => child!.once('exit', () => { void s.close().then(resolve); }));
+    await s.send('crash');
+    await closed;
+    expect(s.state).toBe('failed');
+  }, 5000);
+
+  it('exposes config on the session returned by createRunner', async () => {
+    const s = await start({ cwd: process.cwd() });
+    const cwd: string | undefined = s.config.cwd;
+    expect(cwd).toBe(process.cwd());
+  });
 
   it('close shuts the app-server down', async () => {
     const s = await start();

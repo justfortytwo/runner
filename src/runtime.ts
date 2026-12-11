@@ -1,6 +1,7 @@
 import type { EventEmitter } from 'node:events';
 import type { RunnerEvent } from './session.js';
 import type { RunResult } from './runner.js';
+import type { RuntimeOptions } from './command.js';
 
 export type Runtime = 'claude' | 'codex';
 export const RUNTIME_ENV = 'FORTYTWO_RUNTIME';
@@ -28,5 +29,6 @@ export interface AgentSession extends EventEmitter<SessionEvents> {
   readonly state: SessionState; readonly sessionId: string | undefined;
   readonly startedAt: number; readonly lastActivityAt: number;
   readonly exitCode: number | null; readonly exitSignal: string | null;
+  readonly config: Readonly<RuntimeOptions>;
   send(text: string): Promise<void>; interrupt(): Promise<void>; close(): Promise<void>;
 }

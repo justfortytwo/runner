@@ -92,7 +92,7 @@ export class CodexSession extends EventEmitter<SessionEvents> implements AgentSe
     if (resume !== undefined && (!resume.trim() || resume.includes('\0'))) throw new TypeError('resumeSessionId must be nonempty and contain no NUL');
     let child: ChildProcess;
     try { child = spawnChild(binary, ['app-server', ...args], { cwd: options.cwd, env: options.env, shell: false, stdio: ['pipe', 'pipe', 'pipe'] }); }
-    catch (cause) { throw new RunnerSpawnError(cause); }
+    catch (cause) { throw new RunnerSpawnError(cause, 'Codex CLI'); }
     return new CodexSession(child, options);
   }
 
@@ -137,7 +137,7 @@ export class CodexSession extends EventEmitter<SessionEvents> implements AgentSe
 
   private async handshake(): Promise<void> {
     await new Promise<void>((resolve, reject) => {
-      const onError = (cause: Error) => { this.child.off('spawn', onSpawn); reject(new RunnerSpawnError(cause)); };
+      const onError = (cause: Error) => { this.child.off('spawn', onSpawn); reject(new RunnerSpawnError(cause, 'Codex CLI')); };
       const onSpawn = () => { this.child.off('error', onError); resolve(); };
       this.child.once('error', onError);
       this.child.once('spawn', onSpawn);
@@ -151,7 +151,7 @@ export class CodexSession extends EventEmitter<SessionEvents> implements AgentSe
       const id: unknown = reply?.thread?.id;
       if (typeof id !== 'string' || !id) throw new TypeError('Codex returned no thread id');
       this.id = id;
-    } catch (cause) { throw new RunnerSpawnError(cause); }
+    } catch (cause) { throw new RunnerSpawnError(cause, 'Codex CLI'); }
     if (this.currentState === 'starting') this.currentState = 'ready';
   }
 
@@ -294,9 +294,10 @@ export class CodexSession extends EventEmitter<SessionEvents> implements AgentSe
   private onProcessError = (cause: Error): void => {
     this.currentState = 'failed';
     this.rpc.close(new RunnerClosedError(cause));
-    this.publish({ type: 'error', error: new RunnerSpawnError(cause) });
+    this.publish({ type: 'error', error: new RunnerSpawnError(cause, 'Codex CLI') });
   };
   private onProcessExit = (code: number | null, signal: NodeJS.Signals | null): void => {
+    if (this.exited) return;
     this.exited = true; this.code = code; this.signal = signal;
     this.currentState = this.closing ? 'closed' : 'failed';
     this.clearTimers();

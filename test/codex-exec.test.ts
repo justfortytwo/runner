@@ -34,6 +34,24 @@ describe('codex run', () => {
     expect(out.ok).toBe(false);
     expect(out.text).toContain('boom');
   });
+  it('a run that dies before printing JSON carries the stderr tail as text', async () => {
+    expect(await runner().run({ prompt: 'nologin' })).toMatchObject({ ok: false, text: 'Not logged in', raw: [] });
+  });
+  it('keeps only the last 4096 bytes of stderr', async () => {
+    const out = await runner().run({ prompt: 'noisy' });
+    expect(out.ok).toBe(false);
+    expect(Buffer.byteLength(out.text)).toBeLessThanOrEqual(4096);
+    expect(out.text.endsWith('END')).toBe(true);
+  });
+  it('a failure message from the events wins over stderr', async () => {
+    expect((await runner().run({ prompt: 'fail' })).text).toBe('boom');
+  });
+  it('a successful run ignores stderr', async () => {
+    expect(await runner().run({ prompt: 'chatty' })).toMatchObject({ ok: true, text: 'chatty' });
+  });
+  it('spawn failures name Codex CLI', async () => {
+    await expect(createRunner({ runtime: 'codex', bin: '/missing/codex' }).run({ prompt: 'hi' })).rejects.toThrow('Failed to spawn Codex CLI');
+  });
   it('resumes by session id', async () => {
     expect((await runner().run({ prompt: 'hi', resumeSessionId: 't9' })).sessionId).toBe('t9');
   });
@@ -77,7 +95,21 @@ describe('codex isolated runs', () => {
   });
   it('a hung version lookup is bounded and fails closed', async () => {
     const config = { env: { ...process.env, FAKE_CODEX_VERSION: 'hang' }, ...iso };
-    await expect(runCodex(bin, spawn, config, 'hi', undefined, { boundMs: 100 })).rejects.toBeInstanceOf(RunnerIsolationError);
+    await expect(runCodex(bin, spawn, config, 'hi', undefined, 100)).rejects.toBeInstanceOf(RunnerIsolationError);
+  });
+  it('reads the version on every isolated run, never caching it', async () => {
+    const r = runner();
+    expect((await r.run({ prompt: 'hi', env: { FAKE_CODEX_VERSION: '0.172.0' }, ...iso })).ok).toBe(true);
+    await expect(r.run({ prompt: 'hi', env: { FAKE_CODEX_VERSION: '0.173.0' }, ...iso })).rejects.toBeInstanceOf(RunnerIsolationError);
+  });
+  it('rejects resume on an isolated run', async () => {
+    await expect(runner().run({ prompt: 'hi', resumeSessionId: 't1', ...iso })).rejects.toThrow('isolated runs cannot resume a session');
+  });
+  it('isolated append mode still replaces the instructions', async () => {
+    const out = await runner().run({ prompt: 'argv', isolated: true, systemPrompt: 'W', systemPromptMode: 'append' });
+    const argv = argvOf(out.text);
+    expect(argv.some(a => a.startsWith('model_instructions_file='))).toBe(true);
+    expect(argv.some(a => a.startsWith('developer_instructions='))).toBe(false);
   });
   it('does not cache a failed version lookup', async () => {
     const r = runner();

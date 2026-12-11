@@ -41,6 +41,7 @@ export function codexExecArgs(o: RuntimeOptions, prompt: string, instructionsFil
   if (o.isolated) {
     if (o.systemPrompt === undefined) throw new TypeError('isolated runs need a systemPrompt');
     if (instructionsFile === undefined) throw new TypeError('isolated runs need an instructions file');
+    if (o.resumeSessionId !== undefined) throw new TypeError('isolated runs cannot resume a session');
     return ['exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules',
       ...(o.cwd ? ['-C', o.cwd] : []), '-s', 'read-only', '-c', 'approval_policy="never"', '-c', 'web_search="disabled"',
       '-c', `model_instructions_file=${toml(instructionsFile)}`,

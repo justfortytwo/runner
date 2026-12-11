@@ -115,6 +115,7 @@ describe('CodexRpc', () => {
     expect(raws.slice(0, 3)).toEqual(['not json', '[1]', 'null']);
     expect(errs).toHaveLength(3);
     expect(errs[0]).toBeInstanceOf(RunnerProtocolError);
+    expect((errs[0] as Error).message).toBe('Malformed Codex CLI JSONL output');
   });
 
   it('close rejects pending requests and later requests', async () => {

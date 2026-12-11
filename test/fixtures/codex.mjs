@@ -8,6 +8,9 @@ if (args[0] === '--version') {
   appServer();
 } else {
   const prompt = args.at(-1);
+  if (prompt === 'nologin') { process.stderr.write('Not logged in\n'); process.exit(1); }
+  if (prompt === 'noisy') { process.stderr.write('x'.repeat(10000) + 'END\n'); process.exit(1); }
+  if (prompt === 'chatty') process.stderr.write('some warning\n');
   const resumed = args[0] === 'exec' && args[1] === 'resume';
   const warn = (id) => emit({ type: 'item.completed', item: { id, type: 'error', message: '`[features].multi_agent` is deprecated.' } });
   const message = text => emit({ type: 'item.completed', item: { id: 'item_2', type: 'agent_message', text } });
