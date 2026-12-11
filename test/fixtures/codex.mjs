@@ -1,10 +1,7 @@
 #!/usr/bin/env node
 const args = process.argv.slice(2);
 const emit = value => process.stdout.write(JSON.stringify(value) + '\n');
-if (args[0] === '--version') {
-  if (process.env.FAKE_CODEX_VERSION === 'hang') setInterval(() => {}, 1000);
-  else console.log(`codex-cli ${process.env.FAKE_CODEX_VERSION ?? '0.172.0'}`);
-} else if (args[0] === 'app-server') {
+if (args[0] === 'app-server') {
   appServer();
 } else {
   const prompt = args.at(-1);

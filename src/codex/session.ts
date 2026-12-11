@@ -85,7 +85,7 @@ export class CodexSession extends EventEmitter<SessionEvents> implements AgentSe
 
   /** Spawns the app-server and returns at once; `ready` settles when the thread exists. */
   static launch(binary: string, spawnChild: typeof spawn, options: RuntimeOptions): CodexSession {
-    if (options.isolated) throw new RunnerIsolationError('isolation is one-shot only, sessions cannot be isolated');
+    if (options.isolated) throw new RunnerIsolationError();
     const args = options.args ?? [];
     validateCodexArgs(args);
     const resume = options.resumeSessionId;

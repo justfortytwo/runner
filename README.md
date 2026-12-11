@@ -137,7 +137,7 @@ Options added in 1.1.0 (runtime options, accepted by `createRunner`, `run` and
 | --- | --- |
 | `systemPrompt` | Instructions for the agent. |
 | `systemPromptMode` | `'append'` (default) adds to the runtime's own prompt; `'replace'` replaces it. |
-| `isolated` | Lock the run down to a plain answer. Needs `systemPrompt`. One-shot only on Codex. |
+| `isolated` | Lock the run down to a plain answer. Needs `systemPrompt`. Claude only: on Codex it rejects with `RunnerIsolationError`. |
 | `turnIdleMs` | Codex sessions: idle limit for one turn, default 600000 (10 minutes). |
 
 `RunResult` gained optional fields: `sessionId` (resume handle), `turnId`
@@ -181,18 +181,12 @@ Options added in 1.1.0 (runtime options, accepted by `createRunner`, `run` and
 - **Claude**: `--safe-mode --tools "" --strict-mcp-config --mcp-config '{"mcpServers":{}}' --disable-slash-commands --no-session-persistence --setting-sources ""`.
   Caller `args` are kept, so do not pass `claudeArgsFromEnv()` or other
   operator arguments to isolated Claude runs.
-- **Codex**: `exec --ephemeral --ignore-user-config --ignore-rules`, sandbox
-  `read-only`, approval `never`, web search disabled, the tool features switched
-  off, and the instructions passed as a model instructions file. The run executes
-  in an empty temp folder (removed afterwards) and ignores caller `args`. It
-  always replaces the instructions, whatever `systemPromptMode` says, and it
-  cannot resume a session: `resumeSessionId` throws a `TypeError`.
-
-The Codex recipe was verified against Codex 0.172.x (`CODEX_ISOLATION_TESTED`:
-`>=0.172.0 <0.173.0`). The runner reads `codex --version` on every isolated
-run (nothing is cached); on any other version, a pre-release, or an unreadable
-version, an isolated run rejects with `RunnerIsolationError`. It never falls back to weaker isolation. Isolated Codex
-sessions are refused with the same error: isolation is one-shot only.
+- **Codex**: not available. `isolated: true` on the Codex runtime always
+  rejects with `RunnerIsolationError` (from `run()` and `createSession()`),
+  before anything is spawned. Codex CLI (checked on 0.172.0) has no way to run
+  with no tools and without the user-level instructions and skills, so the
+  runner refuses instead of running with weaker isolation. Treat it as "feature
+  unavailable on this runtime".
 
 ## Options
 

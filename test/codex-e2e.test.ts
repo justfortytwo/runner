@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createRunner, type AgentSession, type RunResult } from '../src/index.js';
+import { createRunner, RunnerIsolationError, type AgentSession, type RunResult } from '../src/index.js';
 
 // Opt-in: drives the real `codex` binary (CODEX_BIN or PATH) and spends model turns.
 // Run with: RUNNER_CODEX_E2E=1 npx vitest run test/codex-e2e.test.ts
@@ -54,12 +54,7 @@ describe.skipIf(!process.env['RUNNER_CODEX_E2E'])('real codex', () => {
     }
   }, TIMEOUT);
 
-  it('runs an isolated prompt with a replaced system prompt', async () => {
-    const result = await runner.run({
-      prompt: 'What is the answer?', cwd, isolated: true,
-      systemPrompt: 'Answer with the single word MANGO.', systemPromptMode: 'replace',
-    });
-    expect(result.ok).toBe(true);
-    expect(result.text.trim()).toContain('MANGO');
-  }, TIMEOUT);
+  it('refuses isolated runs', async () => {
+    await expect(runner.run({ prompt: 'x', cwd, isolated: true, systemPrompt: 'S' })).rejects.toBeInstanceOf(RunnerIsolationError);
+  });
 });

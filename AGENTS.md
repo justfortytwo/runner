@@ -33,7 +33,7 @@ src/
   lifecycle.ts  Shutdown escalation (EOF -> SIGTERM -> SIGKILL), bounded drain
   errors.ts     RunnerSpawnError, RunnerClosedError, RunnerProtocolError, RunnerIsolationError
   runtime.ts    Runtime type, runtimeFromEnv, AgentSession interface
-  codex/        Codex adapter: args, version gate, exec (one-shot), rpc, session
+  codex/        Codex adapter: args, exec (one-shot), rpc, session
 test/
   runner.test.ts       One-shot tests (mostly via injected fake `spawn`)
   session.test.ts      Session tests against a real child process

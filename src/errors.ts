@@ -10,7 +10,9 @@ export class RunnerProtocolError extends Error {
   override name = 'RunnerProtocolError';
   constructor(readonly line: string, cause: unknown, runtime = 'Claude') { super(`Malformed ${runtime} JSONL output`, { cause }); }
 }
+/** Codex CLI cannot run without tools or user-level instructions, so isolation is refused rather than weakened. */
+export const CODEX_ISOLATION_UNAVAILABLE = 'Isolated runs are not available on Codex CLI: it cannot run without tools or user-level instructions';
 export class RunnerIsolationError extends Error {
   override name = 'RunnerIsolationError';
-  constructor(reason: string, cause?: unknown) { super(`Cannot guarantee an isolated Codex run: ${reason}`, { cause }); }
+  constructor(message: string = CODEX_ISOLATION_UNAVAILABLE, cause?: unknown) { super(message, { cause }); }
 }

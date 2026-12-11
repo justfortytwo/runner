@@ -28,9 +28,8 @@ Codex adapter (`runtime: 'codex'`), the same lifecycle with a different transpor
 
 | Module | Responsibility |
 | --- | --- |
-| `src/codex/args.ts` | `codex exec` arguments, app-server thread parameters, isolation recipe, argument validation |
-| `src/codex/version.ts` | `codex --version` parsing and the isolation-tested range (`CODEX_ISOLATION_TESTED`) |
-| `src/codex/exec.ts` | One-shot runs over `codex exec --json`: temp folders, version gate, event folding into `RunResult` |
+| `src/codex/args.ts` | `codex exec` arguments, app-server thread parameters and argument validation |
+| `src/codex/exec.ts` | One-shot runs over `codex exec --json`: instruction temp files, stderr tail, event folding into `RunResult` |
 | `src/codex/rpc.ts` | Line-delimited JSON-RPC client; answers every server-initiated request |
 | `src/codex/session.ts` | `CodexSession` over `codex app-server`: turns, steering, interrupt, idle backstop |
 

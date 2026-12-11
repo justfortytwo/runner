@@ -247,7 +247,7 @@ describe('codex session', () => {
   });
 
   it('isolated sessions are refused', async () => {
-    await expect(start({ isolated: true, systemPrompt: 'W', systemPromptMode: 'replace' })).rejects.toBeInstanceOf(RunnerIsolationError);
+    await expect(start({ isolated: true, systemPrompt: 'W', systemPromptMode: 'replace' })).rejects.toThrow('Isolated runs are not available on Codex CLI');
   });
 
   it('rejects with RunnerSpawnError when the binary is missing', async () => {

@@ -1,6 +1,6 @@
+import { RunnerIsolationError } from '../src/errors.js';
 import { describe, expect, it } from 'vitest';
-import { CODEX_ISOLATION_FEATURES, codexExecArgs, codexThreadParams, validateCodexArgs } from '../src/codex/args.js';
-import { isolationSupported, parseCodexVersion } from '../src/codex/version.js';
+import { codexExecArgs, codexThreadParams, validateCodexArgs } from '../src/codex/args.js';
 
 const defaults = ['-c', 'approval_policy="never"', '-c', 'sandbox_workspace_write.network_access=true', '-c', 'web_search="disabled"'];
 
@@ -42,40 +42,15 @@ describe('codexExecArgs', () => {
   });
   it('keeps a dash-leading prompt after --', () => {
     for (const o of [{}, { resumeSessionId: 't1' }]) expect(codexExecArgs(o, '--help').slice(-2)).toEqual(['--', '--help']);
-    expect(codexExecArgs({ isolated: true, systemPrompt: 'W' }, '--help', '/tmp/w.md').slice(-2)).toEqual(['--', '--help']);
   });
   it('refuses a session id that looks like an option', () => {
     expect(() => codexExecArgs({ resumeSessionId: '-x' }, 'hi')).toThrow(TypeError);
   });
-  it('builds an isolated run', () => {
-    const args = codexExecArgs({ isolated: true, systemPrompt: 'W', systemPromptMode: 'replace', cwd: '/empty', args: ['-c', 'x=1'] }, 'p', '/tmp/w.md');
-    expect(args).toEqual([
-      'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '-C', '/empty',
-      '-s', 'read-only', '-c', 'approval_policy="never"', '-c', 'web_search="disabled"', '-c', 'model_instructions_file="/tmp/w.md"',
-      ...CODEX_ISOLATION_FEATURES.flatMap((f) => ['-c', `features.${f}=false`]), '--', 'p']);
-    expect(args).not.toContain('x=1');
-    expect(args).not.toContain('resume');
-    expect(args.join(' ')).not.toContain('network_access');
-  });
-  it('isolated runs cannot resume a session', () => {
-    expect(() => codexExecArgs({ isolated: true, systemPrompt: 'W', resumeSessionId: 't1' }, 'p', '/tmp/w.md')).toThrow('isolated runs cannot resume a session');
-  });
-  it('isolated runs always replace the instructions, whatever the mode', () => {
-    const args = codexExecArgs({ isolated: true, systemPrompt: 'W', systemPromptMode: 'append' }, 'p', '/tmp/w.md');
-    expect(args).toContain('model_instructions_file="/tmp/w.md"');
-    expect(args.some((a) => a.startsWith('developer_instructions'))).toBe(false);
+  it('refuses to build an isolated run', () => {
+    expect(() => codexExecArgs({ isolated: true, systemPrompt: 'W' }, 'p', '/tmp/w.md')).toThrow(RunnerIsolationError);
   });
   it('session thread params still honour resume and mode when not isolated', () => {
     expect(codexThreadParams({ systemPrompt: 'S', systemPromptMode: 'append', resumeSessionId: 't1' })).toMatchObject({ developerInstructions: 'S' });
-  });
-  it('isolated runs need a systemPrompt and an instructions file', () => {
-    expect(() => codexExecArgs({ isolated: true }, 'p', '/tmp/w.md')).toThrow('isolated runs need a systemPrompt');
-    expect(() => codexExecArgs({ isolated: true, systemPrompt: 'W' }, 'p')).toThrow(TypeError);
-  });
-  it('lists the sixteen isolation features', () => {
-    expect(CODEX_ISOLATION_FEATURES).toHaveLength(16);
-    expect(CODEX_ISOLATION_FEATURES[0]).toBe('shell_tool');
-    expect(CODEX_ISOLATION_FEATURES[15]).toBe('remote_plugin');
   });
 });
 
@@ -102,19 +77,5 @@ describe('validateCodexArgs', () => {
   });
   it('accepts ordinary arguments', () => {
     expect(() => validateCodexArgs(['-c', 'x=1'])).not.toThrow();
-  });
-});
-
-describe('version gate', () => {
-  it('parses and gates', () => {
-    expect(parseCodexVersion('codex-cli 0.172.0\n')).toBe('0.172.0');
-    expect(parseCodexVersion('nope')).toBeUndefined();
-    expect(parseCodexVersion('codex-cli 0.172.0-alpha.1')).toBe('0.172.0-alpha.1');
-    expect(isolationSupported('0.172.0-alpha.1')).toBe(false);
-    expect(isolationSupported('0.172.0')).toBe(true);
-    expect(isolationSupported('0.172.9')).toBe(true);
-    expect(isolationSupported('0.173.0')).toBe(false);
-    expect(isolationSupported('0.171.0')).toBe(false);
-    expect(isolationSupported(undefined)).toBe(false);
   });
 });

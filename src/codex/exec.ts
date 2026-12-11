@@ -7,25 +7,9 @@ import { RunnerIsolationError, RunnerSpawnError } from '../errors.js';
 import { boundOutputDrain, shutdown } from '../lifecycle.js';
 import type { RunResult } from '../runner.js';
 import { codexExecArgs } from './args.js';
-import { isolationSupported, parseCodexVersion } from './version.js';
 
 type Spawn = typeof nodeSpawn;
 const STDERR_TAIL_BYTES = 4096;
-const VERSION_BOUND_MS = 10_000;
-
-function readVersion(bin: string, spawn: Spawn, env: NodeJS.ProcessEnv | undefined, boundMs: number): Promise<string | undefined> {
-  return new Promise(resolve => {
-    let out = '';
-    let child;
-    try { child = spawn(bin, ['--version'], { env, shell: false, stdio: ['ignore', 'pipe', 'ignore'] }); }
-    catch { resolve(undefined); return; }
-    const timer = setTimeout(() => { child.kill('SIGKILL'); resolve(undefined); }, boundMs);
-    child.stdout?.setEncoding?.('utf8');
-    child.stdout?.on('data', (data: string | Buffer) => { out += data.toString(); });
-    child.once('error', () => { clearTimeout(timer); resolve(undefined); });
-    child.once('close', code => { clearTimeout(timer); resolve(code === 0 ? parseCodexVersion(out) : undefined); });
-  });
-}
 
 function failure(events: unknown[]): string {
   let message = '';
@@ -50,15 +34,10 @@ function resultFrom(events: unknown[], code: number | null, stderrTail: string):
 }
 
 export async function runCodex(bin: string, spawn: Spawn, config: RuntimeOptions, prompt: string,
-  timeoutMs?: number, versionBoundMs: number = VERSION_BOUND_MS): Promise<RunResult> {
+  timeoutMs?: number): Promise<RunResult> {
   validatePrompt(prompt);
   duration(timeoutMs, 'timeoutMs');
-  if (config.isolated) {
-    const version = await readVersion(bin, spawn, config.env, versionBoundMs);
-    if (!isolationSupported(version)) {
-      throw new RunnerIsolationError(version === undefined ? 'the Codex version could not be read' : `Codex ${version} is outside the tested range`);
-    }
-  }
+  if (config.isolated) throw new RunnerIsolationError();
   const temps: string[] = [];
   const temp = async (name: string) => {
     const dir = await mkdtemp(join(tmpdir(), name));
@@ -67,11 +46,11 @@ export async function runCodex(bin: string, spawn: Spawn, config: RuntimeOptions
     return dir;
   };
   try {
-    let cwd = config.cwd, instructionsFile: string | undefined;
-    if (config.isolated) cwd = await temp('runner-codex-cwd-');
-    if (config.isolated || (config.systemPrompt !== undefined && config.systemPromptMode === 'replace')) {
+    const cwd = config.cwd;
+    let instructionsFile: string | undefined;
+    if (config.systemPrompt !== undefined && config.systemPromptMode === 'replace') {
       instructionsFile = join(await temp('runner-codex-instructions-'), 'instructions.md');
-      await writeFile(instructionsFile, config.systemPrompt ?? '', { mode: 0o600 });
+      await writeFile(instructionsFile, config.systemPrompt, { mode: 0o600 });
     }
     const args = codexExecArgs({ ...config, cwd }, prompt, instructionsFile);
     return await new Promise<RunResult>((resolve, reject) => {

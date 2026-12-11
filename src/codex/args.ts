@@ -1,10 +1,5 @@
 import type { RuntimeOptions } from '../command.js';
-
-/** Codex features switched off in isolated runs, so the agent has no tools beyond answering. */
-export const CODEX_ISOLATION_FEATURES: readonly string[] = [
-  'shell_tool', 'unified_exec', 'apps', 'browser_use', 'browser_use_external', 'computer_use', 'in_app_browser',
-  'image_generation', 'plugins', 'multi_agent', 'view_image', 'sleep_tool', 'tool_suggest', 'skill_search', 'hooks', 'remote_plugin',
-];
+import { RunnerIsolationError } from '../errors.js';
 
 const OWNED = new Set(['--json', 'exec', 'app-server']);
 
@@ -38,15 +33,7 @@ function checkSession(id: string | undefined): void {
 }
 
 export function codexExecArgs(o: RuntimeOptions, prompt: string, instructionsFile?: string): string[] {
-  if (o.isolated) {
-    if (o.systemPrompt === undefined) throw new TypeError('isolated runs need a systemPrompt');
-    if (instructionsFile === undefined) throw new TypeError('isolated runs need an instructions file');
-    if (o.resumeSessionId !== undefined) throw new TypeError('isolated runs cannot resume a session');
-    return ['exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules',
-      ...(o.cwd ? ['-C', o.cwd] : []), '-s', 'read-only', '-c', 'approval_policy="never"', '-c', 'web_search="disabled"',
-      '-c', `model_instructions_file=${toml(instructionsFile)}`,
-      ...CODEX_ISOLATION_FEATURES.flatMap((f) => ['-c', `features.${f}=false`]), '--', prompt];
-  }
+  if (o.isolated) throw new RunnerIsolationError();
   const args = o.args ?? [];
   validateCodexArgs(args);
   checkSession(o.resumeSessionId);
