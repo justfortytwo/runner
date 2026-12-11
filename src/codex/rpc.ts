@@ -35,7 +35,10 @@ export class CodexRpc extends EventEmitter<{ notification: [RpcMessage]; raw: [u
   constructor(input: Readable, private readonly output: Writable) {
     super();
     output.on('error', () => {});
+    const onInputError = (cause: unknown) => this.close(new RunnerClosedError(cause));
+    input.on('error', onInputError);
     this.lines = createInterface({ input });
+    this.lines.on('error', onInputError);
     this.lines.on('line', line => this.onLine(line));
     this.lines.on('close', () => this.close(new RunnerClosedError()));
   }
@@ -67,6 +70,12 @@ export class CodexRpc extends EventEmitter<{ notification: [RpcMessage]; raw: [u
     for (const p of pending) p.reject(reason);
   }
 
+  /** Emits without letting a throwing listener stop parsing; the listener bug is rethrown asynchronously so it stays visible. */
+  private safeEmit(event: string, ...args: unknown[]): void {
+    try { (this as EventEmitter).emit(event, ...args); }
+    catch (e) { queueMicrotask(() => { throw e; }); }
+  }
+
   private write(message: unknown, done?: (err?: Error | null) => void): void {
     try { this.output.write(`${JSON.stringify(message)}\n`, done); }
     catch (err) { done?.(err as Error); }
@@ -76,29 +85,29 @@ export class CodexRpc extends EventEmitter<{ notification: [RpcMessage]; raw: [u
     if (this.closed || !line.trim()) return;
     let message: unknown;
     try { message = JSON.parse(line); }
-    catch (cause) { this.emit('raw', line); this.emit('protocolError', new RunnerProtocolError(line, cause)); return; }
+    catch (cause) { this.safeEmit('raw', line); this.safeEmit('protocolError', new RunnerProtocolError(line, cause)); return; }
     if (typeof message !== 'object' || message === null || Array.isArray(message)) {
-      this.emit('raw', line);
-      this.emit('protocolError', new RunnerProtocolError(line, new TypeError('Not a JSON object')));
+      this.safeEmit('raw', line);
+      this.safeEmit('protocolError', new RunnerProtocolError(line, new TypeError('Not a JSON object')));
       return;
     }
     const msg = message as RpcMessage;
-    this.emit('raw', msg);
+    this.safeEmit('raw', msg);
     if (msg.method !== undefined && msg.id !== undefined) this.answer(msg.id, msg.method);
-    else if (msg.method !== undefined) this.emit('notification', msg);
+    else if (msg.method !== undefined) this.safeEmit('notification', msg);
     else if (msg.id !== undefined) this.settle(msg);
   }
 
   private answer(id: number | string, method: string): void {
     const reply = answerServerRequest(method);
-    this.write({ id, ...reply }, () => this.emit('answered', method, reply));
+    this.write({ id, ...reply }, err => { if (!err) this.safeEmit('answered', method, reply); });
   }
 
   private settle(msg: RpcMessage): void {
     const p = this.pending.get(msg.id!);
     if (!p) return;
     this.pending.delete(msg.id!);
-    if (msg.error === undefined) { p.resolve(msg.result); return; }
+    if (msg.error == null) { p.resolve(msg.result); return; }
     const error = new Error(typeof msg.error?.message === 'string' && msg.error.message ? msg.error.message : 'JSON-RPC error');
     if (typeof msg.error?.code === 'number') (error as Error & { code?: number }).code = msg.error.code;
     p.reject(error);

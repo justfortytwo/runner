@@ -151,4 +151,50 @@ describe('CodexRpc', () => {
     rpc.notify('n');
     await tick();
   });
+
+  it('input error closes the client and rejects pending requests', async () => {
+    const { rpc, input } = setup();
+    const p = rpc.request('x', {});
+    input.destroy(new Error('boom'));
+    await expect(p).rejects.toBeInstanceOf(RunnerClosedError);
+  });
+
+  it('a throwing listener neither stops parsing nor skips the reply, and is rethrown asynchronously', async () => {
+    const saved = process.listeners('uncaughtException');
+    process.removeAllListeners('uncaughtException');
+    const caught: unknown[] = [];
+    process.on('uncaughtException', e => caught.push(e));
+    try {
+      const { rpc, input, written } = setup();
+      const boom = new Error('listener bug');
+      rpc.on('raw', () => { throw boom; });
+      const p = rpc.request('x', {});
+      input.write(`${JSON.stringify({ id: 5, method: 'something/new' })}\n${JSON.stringify({ method: 'n' })}\n${JSON.stringify({ id: 1, result: 'ok' })}\n`);
+      await expect(p).resolves.toBe('ok');
+      await tick();
+      expect(written.map(l => JSON.parse(l)).some(m => m.id === 5 && m.error)).toBe(true);
+      expect(caught.length).toBeGreaterThan(0);
+      expect(caught.every(e => e === boom)).toBe(true);
+    } finally {
+      process.removeAllListeners('uncaughtException');
+      for (const l of saved) process.on('uncaughtException', l);
+    }
+  });
+
+  it('answered is not emitted when the reply write failed', async () => {
+    const { rpc, send, output } = setup();
+    const answered: unknown[] = [];
+    rpc.on('answered', (m) => answered.push(m));
+    output.destroy();
+    send({ id: 1, method: 'something/new' });
+    await tick();
+    expect(answered).toEqual([]);
+  });
+
+  it('an error: null response with a result is a success', async () => {
+    const { rpc, send } = setup();
+    const p = rpc.request('x', {});
+    send({ id: 1, error: null, result: 3 });
+    await expect(p).resolves.toBe(3);
+  });
 });
