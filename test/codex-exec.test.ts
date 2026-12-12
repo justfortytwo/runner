@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { resolve } from 'node:path';
 import { existsSync, realpathSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createRunner, RunnerIsolationError } from '../src/index.js';
 import { spawn } from 'node:child_process';
@@ -110,5 +111,17 @@ describe('codex run signal', () => {
   });
   it('leaves a run without a signal unchanged', async () => {
     expect(await runner().run({ prompt: 'hi' })).not.toHaveProperty('aborted');
+  });
+  it('honors an abort that arrives while the instructions file is being set up', async () => {
+    const dirs = () => readdirSync(tmpdir()).filter(n => n.startsWith('runner-codex-instructions-')).length;
+    const before = dirs();
+    let spawned = 0;
+    const spy = ((...a: Parameters<typeof spawn>) => { spawned++; return spawn(...a); }) as typeof spawn;
+    const c = new AbortController();
+    const p = createRunner({ runtime: 'codex', bin, spawn: spy }).run({ prompt: 'x', systemPrompt: 'W', systemPromptMode: 'replace', signal: c.signal });
+    c.abort();
+    expect(await p).toMatchObject({ ok: false, aborted: true });
+    expect(spawned).toBe(0);
+    expect(dirs()).toBe(before);
   });
 });

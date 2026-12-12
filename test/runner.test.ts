@@ -122,3 +122,30 @@ describe('run signal', () => {
     expect(out).not.toHaveProperty('aborted');
   });
 });
+
+describe('run signal with timeout', () => {
+  // Closes 40ms after the first kill; counts kill calls.
+  const slowClose = (kills: string[]) => () => {
+    const child: any = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.kill = (sig: string) => { kills.push(sig); if (kills.length === 1) setTimeout(() => child.emit('close', null), 40); return true; };
+    return child;
+  };
+  it('abort first: shuts down once and reports aborted', async () => {
+    const kills: string[] = [];
+    const c = new AbortController();
+    const p = createRunner({ spawn: slowClose(kills) as any, bin: 'claude', timeoutMs: 20, shutdownGraceMs: 500 }).run({ prompt: 'x', signal: c.signal });
+    c.abort();
+    expect(await p).toEqual({ ok: false, text: '', raw: null, aborted: true });
+    expect(kills).toEqual(['SIGTERM']);
+  });
+  it('timeout first: shuts down once and does not report aborted', async () => {
+    const kills: string[] = [];
+    const c = new AbortController();
+    const p = createRunner({ spawn: slowClose(kills) as any, bin: 'claude', timeoutMs: 10, shutdownGraceMs: 500 }).run({ prompt: 'x', signal: c.signal });
+    setTimeout(() => c.abort(), 25);
+    expect(await p).toEqual({ ok: false, text: '', raw: null });
+    expect(kills).toEqual(['SIGTERM']);
+  });
+});

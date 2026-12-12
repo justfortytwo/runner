@@ -75,6 +75,7 @@ export async function runCodex(bin: string, spawn: Spawn, config: RuntimeOptions
       instructionsFile = join(await temp('runner-codex-instructions-'), 'instructions.md');
       await writeFile(instructionsFile, config.systemPrompt, { mode: 0o600 });
     }
+    if (signal?.aborted) return abortedFrom([]);
     const args = codexExecArgs({ ...config, cwd }, prompt, instructionsFile);
     return await new Promise<RunResult>((resolve, reject) => {
       let child;
