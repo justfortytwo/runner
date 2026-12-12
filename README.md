@@ -140,6 +140,20 @@ Options added in 1.1.0 (runtime options, accepted by `createRunner`, `run` and
 | `isolated` | Lock the run down to a plain answer. Needs `systemPrompt`. Claude only: on Codex it rejects with `RunnerIsolationError`. |
 | `turnIdleMs` | Codex sessions: idle limit for one turn, default 600000 (10 minutes). |
 
+Options added in 1.2.0:
+
+| Option | Meaning |
+| --- | --- |
+| `startTimeoutMs` | Codex sessions: limit for the start handshake (`initialize` plus `thread/start` or `thread/resume`), default 30000. On expiry `createSession()` rejects with `RunnerStartTimeoutError` and the app-server is shut down. The Claude runtime ignores it. A runtime option, so it can be a runner default or per session. |
+| `signal` | `run()` only: an `AbortSignal` that stops the run. Per run, never a runner default. |
+
+`RunResult.aborted` is `true` when `signal` stopped the run. On Codex the aborted
+result carries what was read so far: `ok: false`, the last agent message as
+`text`, and `sessionId` when known.
+
+The opt-in real-Codex test (`RUNNER_CODEX_E2E=1`) leaves a trusted-project entry
+for its temp folder in `~/.codex/config.toml`.
+
 `RunResult` gained optional fields: `sessionId` (resume handle), `turnId`
 (Codex sessions only; one-shot Codex runs have none) and `nativeHeld` (Claude
 `tool_deferred`: `{ id, name, input }` of the tool call Claude held).
@@ -196,7 +210,7 @@ Options added in 1.1.0 (runtime options, accepted by `createRunner`, `run` and
 - `bin`: executable path; defaults to `CLAUDE_BIN` or `claude` (`CODEX_BIN` or `codex` for Codex).
 - `spawn`: injectable `child_process.spawn` implementation for tests.
 - `cwd`, `env`, `args`, `resumeSessionId`, `shutdownGraceMs`, `systemPrompt`,
-  `systemPromptMode`, `isolated`, `turnIdleMs`: runtime defaults.
+  `systemPromptMode`, `isolated`, `turnIdleMs`, `startTimeoutMs`: runtime defaults.
 - `timeoutMs`: optional one-shot **wall-clock** limit.
 
 `claudeArgsFromEnv(env?)` reads operator-supplied Claude arguments from

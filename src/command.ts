@@ -15,6 +15,8 @@ export interface RuntimeOptions {
   isolated?: boolean;
   /** Codex only: idle limit for one turn in milliseconds. Default 600000. */
   turnIdleMs?: number;
+  /** Codex sessions only: limit for the start handshake in milliseconds. Default 30000. */
+  startTimeoutMs?: number;
 }
 export interface RunnerOptions extends RuntimeOptions {
   spawn?: typeof spawn;
@@ -45,9 +47,11 @@ export function configuration(defaults: RunnerOptions, options: RuntimeOptions):
     systemPromptMode: options.systemPromptMode ?? defaults.systemPromptMode,
     isolated: options.isolated ?? defaults.isolated,
     turnIdleMs: options.turnIdleMs ?? defaults.turnIdleMs,
+    startTimeoutMs: options.startTimeoutMs ?? defaults.startTimeoutMs,
   };
   duration(config.shutdownGraceMs, 'shutdownGraceMs');
   duration(config.turnIdleMs, 'turnIdleMs');
+  duration(config.startTimeoutMs, 'startTimeoutMs');
   return config;
 }
 /** Extra Claude arguments must be plain strings and leave the runner's own flags alone. */

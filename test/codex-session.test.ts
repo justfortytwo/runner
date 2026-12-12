@@ -1,7 +1,10 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { resolve } from 'node:path';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { createRunner, RunnerClosedError, RunnerIsolationError } from '../src/index.js';
+import { createRunner, RunnerClosedError, RunnerIsolationError, RunnerStartTimeoutError } from '../src/index.js';
 import { configuration } from '../src/command.js';
 import { codexThreadParams } from '../src/codex/args.js';
 import { CodexSession } from '../src/codex/session.js';
@@ -28,6 +31,49 @@ function inputs(session: AgentSession): unknown[] {
   return seen;
 }
 const methods = (result: any): string[] => result.raw.received.map((m: any) => m.method);
+
+function alive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
+
+describe('codex session start limit', () => {
+  for (const silent of ['initialize', 'thread']) {
+    it(`rejects and ends app-server when ${silent} never answers`, async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'runner-start-'));
+      try {
+        const pidfile = join(dir, 'pid');
+        const env = { FAKE_CODEX_SILENT: silent, FAKE_CODEX_PIDFILE: pidfile };
+        await expect(createRunner({ runtime: 'codex', bin, env }).createSession({ startTimeoutMs: 100 }))
+          .rejects.toBeInstanceOf(RunnerStartTimeoutError);
+        expect(alive(Number(readFileSync(pidfile, 'utf8')))).toBe(false);
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    });
+  }
+
+  it('the error names the Codex CLI and the limit', async () => {
+    const error = await createRunner({ runtime: 'codex', bin, env: { FAKE_CODEX_SILENT: 'initialize' } })
+      .createSession({ startTimeoutMs: 50 }).catch(e => e);
+    expect(error).toBeInstanceOf(RunnerStartTimeoutError);
+    expect(error.name).toBe('RunnerStartTimeoutError');
+    expect(error.message).toBe('Codex CLI did not start within 50 ms');
+  });
+
+  it('starts normally within the limit and leaves no timer behind', async () => {
+    const s = await start({ startTimeoutMs: 5000 });
+    expect(s.state).toBe('ready');
+    const result = next(s, 'result');
+    await s.send('hi');
+    expect((await result).text).toBe('hi');
+  });
+
+  it('the runner default applies and a session can override it', async () => {
+    const runner = createRunner({ runtime: 'codex', bin, env: { FAKE_CODEX_SILENT: 'initialize' }, startTimeoutMs: 50 });
+    await expect(runner.createSession()).rejects.toBeInstanceOf(RunnerStartTimeoutError);
+    expect(configuration({ startTimeoutMs: 7 }, {}).startTimeoutMs).toBe(7);
+    expect(configuration({ startTimeoutMs: 7 }, { startTimeoutMs: 9 }).startTimeoutMs).toBe(9);
+    expect(() => configuration({}, { startTimeoutMs: -1 })).toThrow(TypeError);
+  });
+});
 
 describe('codex session', () => {
   it('starts a thread and runs a turn', async () => {

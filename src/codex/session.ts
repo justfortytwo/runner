@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
 import type { ChildProcess, spawn } from 'node:child_process';
 import { validatePrompt, type RuntimeOptions } from '../command.js';
-import { RunnerClosedError, RunnerIsolationError, RunnerSpawnError } from '../errors.js';
+import { RunnerClosedError, RunnerIsolationError, RunnerSpawnError, RunnerStartTimeoutError } from '../errors.js';
 import { boundOutputDrain, shutdown } from '../lifecycle.js';
 import type { RunResult } from '../runner.js';
 import type { RunnerEvent } from '../session.js';
@@ -98,8 +98,12 @@ export class CodexSession extends EventEmitter<SessionEvents> implements AgentSe
 
   static async start(binary: string, spawnChild: typeof spawn, options: RuntimeOptions): Promise<CodexSession> {
     const session = CodexSession.launch(binary, spawnChild, options);
-    try { await session.ready; }
-    catch (error) { void session.close(); throw error; }
+    const limit = options.startTimeoutMs ?? 30_000;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new RunnerStartTimeoutError(limit)), limit); });
+    try { await Promise.race([session.ready, expired]); }
+    catch (error) { await session.close(); throw error; }
+    finally { clearTimeout(timer); }
     return session;
   }
 

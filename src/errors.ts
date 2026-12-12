@@ -16,3 +16,8 @@ export class RunnerIsolationError extends Error {
   override name = 'RunnerIsolationError';
   constructor(message: string = CODEX_ISOLATION_UNAVAILABLE, cause?: unknown) { super(message, { cause }); }
 }
+/** Codex CLI started but did not finish its start handshake within the limit. */
+export class RunnerStartTimeoutError extends Error {
+  override name = 'RunnerStartTimeoutError';
+  constructor(readonly timeoutMs: number, runtime = 'Codex CLI') { super(`${runtime} did not start within ${timeoutMs} ms`); }
+}

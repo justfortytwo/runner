@@ -95,6 +95,17 @@ If a turn produces no output for `turnIdleMs` (default 600000), the runner
 interrupts the turn. If the turn has still not ended `shutdownGraceMs` after the
 interrupt, the runner terminates the process. A process exit during a turn releases waiters with an `ok: false` result.
 
+The start handshake is bounded by `startTimeoutMs` (default 30000, a runtime
+option like `turnIdleMs`). If `initialize` and `thread/start` (or
+`thread/resume`) have not both been answered in time, `createSession()` rejects
+with `RunnerStartTimeoutError` and the app-server is shut down (EOF, SIGTERM,
+SIGKILL) before the rejection is delivered. The timer is cleared as soon as the
+start settles. The Claude runtime ignores the option.
+
+A one-shot run stopped through `RunOptions.signal` resolves with `aborted: true`.
+On Codex the result carries the events read so far (`ok: false`, last agent
+message as `text`, `sessionId` when known).
+
 ### Server-initiated requests
 
 The app-server may ask the client to decide something. The runner never waits on

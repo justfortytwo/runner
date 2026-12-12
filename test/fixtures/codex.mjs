@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { writeFileSync } from 'node:fs';
 const args = process.argv.slice(2);
 const emit = value => process.stdout.write(JSON.stringify(value) + '\n');
 if (args[0] === 'app-server') {
@@ -37,6 +38,8 @@ if (args[0] === 'app-server') {
 
 function appServer() {
   const threadId = `thread-${process.pid}`;
+  const silent = process.env.FAKE_CODEX_SILENT; // 'initialize' or 'thread': never answer that request
+  if (process.env.FAKE_CODEX_PIDFILE) writeFileSync(process.env.FAKE_CODEX_PIDFILE, String(process.pid));
   const received = [];
   const asks = new Map();
   let turns = 0, asked = 0, steerFail = false, turn = null;
@@ -66,6 +69,8 @@ function appServer() {
   const handle = (msg) => {
     const { id, method, params } = msg;
     if (method === undefined) { asks.get(id)?.(msg); asks.delete(id); return; }
+    if (method === 'initialize' && silent === 'initialize') return;
+    if ((method === 'thread/start' || method === 'thread/resume') && silent === 'thread') return;
     if (method === 'initialize') reply(id, { userAgent: 'fake' });
     else if (method === 'thread/start') setTimeout(() => reply(id, { thread: { id: threadId } }), Number(process.env.FAKE_CODEX_SLOW_START ?? 0));
     else if (method === 'thread/resume') reply(id, { thread: { id: params.threadId } });
