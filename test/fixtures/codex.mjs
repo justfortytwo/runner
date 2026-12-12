@@ -15,6 +15,7 @@ if (args[0] === 'app-server') {
   warn('item_0'); warn('item_1');
   emit({ type: 'turn.started' });
   if (prompt === 'hang') { process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); }
+  else if (prompt === 'hang-after-message') { message('partial'); setInterval(() => {}, 1000); }
   else if (prompt === 'fail') {
     emit({ type: 'error', message: 'boom' });
     emit({ type: 'turn.failed', error: { message: 'boom' } });

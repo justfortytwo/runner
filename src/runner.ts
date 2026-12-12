@@ -10,6 +10,8 @@ export type { RunnerOptions, RunOptions, RuntimeOptions } from './command.js';
 export interface RunResult {
   ok: boolean; text: string; raw: unknown;
   sessionId?: string; turnId?: string; nativeHeld?: HeldCall;
+  /** Set when the caller's AbortSignal stopped the run. */
+  aborted?: true;
 }
 export function resultFrom(raw: unknown, success = true): RunResult {
   const value = raw as { result?: unknown; is_error?: unknown; session_id?: unknown; stop_reason?: unknown; deferred_tool_use?: { id?: unknown; name?: unknown; input?: unknown } } | null;
@@ -39,29 +41,39 @@ export function createRunner(opts: RunnerOptions = {}): Runner {
     if (codex) {
       const limit = options.timeoutMs ?? defaultTimeout;
       duration(limit, 'timeoutMs');
-      return runCodex(bin, spawn, config, options.prompt, limit);
+      return runCodex(bin, spawn, config, options.prompt, limit, options.signal);
     }
     const args = command(config, false, options.prompt);
     const timeoutMs = options.timeoutMs ?? defaultTimeout;
     duration(timeoutMs, 'timeoutMs');
+    const signal = options.signal;
+    if (signal?.aborted) return { ok: false, text: '', raw: null, aborted: true };
     return new Promise((resolve, reject) => {
       let child;
       try { child = spawn(bin, args, { cwd: config.cwd, env: config.env, shell: false, stdio: ['pipe', 'pipe', 'pipe'] }); }
       catch (cause) { reject(new RunnerSpawnError(cause)); return; }
       boundOutputDrain(child, config.shutdownGraceMs ?? 1000);
-      let out = '', timedOut = false;
+      let out = '', timedOut = false, aborted = false;
       let stopShutdown: (() => void) | undefined;
       const timer = timeoutMs === undefined ? undefined : setTimeout(() => {
+        if (aborted) return;
         timedOut = true; stopShutdown = shutdown(child, config.shutdownGraceMs ?? 1000, false);
       }, timeoutMs);
+      const onAbort = () => {
+        if (timedOut || aborted) return;
+        aborted = true; clearTimeout(timer); stopShutdown = shutdown(child, config.shutdownGraceMs ?? 1000, false);
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+      const settled = () => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); stopShutdown?.(); };
       child.stdout?.setEncoding?.('utf8');
       child.stdout?.on('data', (data: string | Buffer) => { out += data.toString(); });
       child.stderr?.resume?.();
       child.stdin?.on('error', () => {});
       child.stdin?.end();
-      child.once('error', cause => { clearTimeout(timer); stopShutdown?.(); reject(new RunnerSpawnError(cause)); });
+      child.once('error', cause => { settled(); reject(new RunnerSpawnError(cause)); });
       child.once('close', code => {
-        clearTimeout(timer); stopShutdown?.();
+        settled();
+        if (aborted) { resolve({ ok: false, text: '', raw: null, aborted: true }); return; }
         if (timedOut) { resolve({ ok: false, text: '', raw: null }); return; }
         try { resolve(resultFrom(JSON.parse(out), code === 0)); }
         catch { resolve({ ok: false, text: out, raw: null }); }

@@ -82,3 +82,33 @@ describe('codex isolated runs', () => {
     expect(spawned).toEqual([]);
   });
 });
+
+describe('codex run signal', () => {
+  it('returns what was read so far when the signal aborts', async () => {
+    const c = new AbortController();
+    let seen: (() => void) | undefined;
+    const started = new Promise<void>(r => { seen = r; });
+    const spy = ((...a: Parameters<typeof spawn>) => {
+      const child = spawn(...a);
+      child.stdout?.on('data', d => { if (String(d).includes('partial')) seen!(); });
+      return child;
+    }) as typeof spawn;
+    const p = createRunner({ runtime: 'codex', bin, spawn: spy, shutdownGraceMs: 50 }).run({ prompt: 'hang-after-message', signal: c.signal });
+    await started;
+    c.abort();
+    const r = await p;
+    expect(r).toMatchObject({ ok: false, aborted: true, text: 'partial' });
+    expect(r.sessionId).toMatch(/^thread-/);
+    expect(Array.isArray(r.raw)).toBe(true);
+  });
+  it('does not spawn when the signal is already aborted', async () => {
+    let spawned = 0;
+    const spy = ((...a: Parameters<typeof spawn>) => { spawned++; return spawn(...a); }) as typeof spawn;
+    const r = await createRunner({ runtime: 'codex', bin, spawn: spy }).run({ prompt: 'x', signal: AbortSignal.abort() });
+    expect(r).toMatchObject({ ok: false, text: '', aborted: true });
+    expect(spawned).toBe(0);
+  });
+  it('leaves a run without a signal unchanged', async () => {
+    expect(await runner().run({ prompt: 'hi' })).not.toHaveProperty('aborted');
+  });
+});

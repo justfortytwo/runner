@@ -80,3 +80,45 @@ it('rejects invalid durations and protocol overrides before spawning', async () 
   await expect(runner.run({ prompt: 'hello', args: ['--output-format=text'] })).rejects.toThrow(/format/);
   await expect(runner.run({ prompt: 'hello', timeoutMs: -1 })).rejects.toThrow(TypeError);
 });
+
+// A child that stays alive until it is killed, then closes like a signalled process.
+function hangingSpawn(spawned: string[]) {
+  return (bin: string) => {
+    spawned.push(bin);
+    const child: any = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.kill = () => { queueMicrotask(() => child.emit('close', null)); return true; };
+    return child;
+  };
+}
+
+describe('run signal', () => {
+  it('stops the child and reports aborted', async () => {
+    const spawned: string[] = [];
+    const runner = createRunner({ spawn: hangingSpawn(spawned) as any, bin: 'claude' });
+    const c = new AbortController();
+    const p = runner.run({ prompt: 'x', signal: c.signal });
+    expect(spawned).toHaveLength(1);
+    c.abort();
+    expect(await p).toEqual({ ok: false, text: '', raw: null, aborted: true });
+  });
+  it('does not spawn when the signal is already aborted', async () => {
+    const spawned: string[] = [];
+    const runner = createRunner({ spawn: hangingSpawn(spawned) as any, bin: 'claude' });
+    expect(await runner.run({ prompt: 'x', signal: AbortSignal.abort() })).toEqual({ ok: false, text: '', raw: null, aborted: true });
+    expect(spawned).toHaveLength(0);
+  });
+  it('leaves a run without a signal unchanged', async () => {
+    const runner = createRunner({ spawn: fakeSpawn('{"result":"ok"}'), bin: 'claude' });
+    expect(await runner.run({ prompt: 'x' })).not.toHaveProperty('aborted');
+  });
+  it('ignores an abort after the run settled', async () => {
+    const runner = createRunner({ spawn: fakeSpawn('{"result":"ok"}'), bin: 'claude' });
+    const c = new AbortController();
+    const out = await runner.run({ prompt: 'x', signal: c.signal });
+    c.abort();
+    expect(out).toMatchObject({ ok: true, text: 'ok' });
+    expect(out).not.toHaveProperty('aborted');
+  });
+});

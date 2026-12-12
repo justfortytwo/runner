@@ -26,6 +26,8 @@ export interface RunnerOptions extends RuntimeOptions {
 export interface RunOptions extends RuntimeOptions {
   prompt: string;
   timeoutMs?: number;
+  /** Stops this run when aborted; the result has `aborted: true`. Per run, never a runner default. */
+  signal?: AbortSignal;
 }
 export function duration(value: number | undefined, name: string): void {
   if (value !== undefined && (!Number.isFinite(value) || value < 0 || value > 2_147_483_647)) {
